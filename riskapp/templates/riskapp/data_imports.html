@@ -1,0 +1,90 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Data Imports | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Workspace · Data quality</p>
+        <h1>Source data imports</h1>
+        <p class="page-description">Validate academic data before it becomes part of a student’s support picture. Invalid rows are kept separate for review.</p>
+    </div>
+</section>
+<div class="card">
+    <h2>Connector health</h2>
+    <div class="kpi-grid">
+        {% for connector in connector_health %}
+        <article class="card">
+            <h3>{{ connector.source_type|title }}</h3>
+            <p><span class="badge {{ connector.status }}">{{ connector.status|title }}</span></p>
+            <p>{{ connector.processed }} rows processed · {{ connector.quarantined }} quarantined</p>
+            <p class="muted">Last import: {{ connector.last_upload|default:'No import yet' }}</p>
+        </article>
+        {% endfor %}
+    </div>
+</div>
+<div class="card">
+    <h2>CSV or Excel format</h2>
+    <ul>
+        <li>Attendance: student_id, course_code, attended, total, recorded_on</li>
+        <li>Assessment: student_id, course_code, score, max_score, assessment_name, recorded_on</li>
+        <li>Assignment: student_id, course_code, assignment_name, submitted, due_date, submitted_on</li>
+        <li>LMS: student_id, course_code, login_count, resource_views, activity_date</li>
+    </ul>
+    <p class="muted">Upload UTF-8 CSV or .xlsx/.xlsm Excel files, up to 10 MB. Dates use YYYY-MM-DD; Excel date cells are supported. Assignment dates may be blank. Student IDs and course codes must already exist in your institution. Imports are queued for background processing; invalid rows are kept for review.</p>
+    <div class="import-example-links" aria-label="Download institution-scoped CSV examples">
+        <a class="button button-secondary" href="{% url 'data_import_example' 'attendance' %}">Attendance example</a>
+        <a class="button button-secondary" href="{% url 'data_import_example' 'assessment' %}">Assessment example</a>
+        <a class="button button-secondary" href="{% url 'data_import_example' 'assignment' %}">Assignment example</a>
+        <a class="button button-secondary" href="{% url 'data_import_example' 'lms' %}">LMS example</a>
+    </div>
+    <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <label for="import-source">Source type</label>
+        <select id="import-source" name="source_type" required>
+            <option value="attendance">Attendance</option>
+            <option value="assessment">Assessment</option>
+            <option value="assignment">Assignment</option>
+            <option value="lms">LMS Activity</option>
+        </select>
+        <label for="import-file">CSV or Excel file</label>
+        <input id="import-file" type="file" name="file" accept=".csv,.xlsx,.xlsm,text/csv" required>
+        <button type="submit">Validate and queue import</button>
+    </form>
+</div>
+<div class="card">
+    <h2>Import batches</h2>
+    <table>
+        <thead><tr><th>Source</th><th>File</th><th>Status</th><th>Imported</th><th>Quarantined</th><th>Uploaded</th></tr></thead>
+        <tbody>
+        {% for log in logs %}
+            <tr><td>{{ log.get_source_type_display }}</td><td>{{ log.filename }}{% if log.notes %}<div class="muted">{{ log.notes }}</div>{% endif %}</td><td><span class="badge {{ log.status }}">{{ log.get_status_display }}</span></td><td>{{ log.processed_records }}/{{ log.total_records }}</td><td>{{ log.quarantined_records }}</td><td>{{ log.uploaded_at }}</td></tr>
+        {% empty %}<tr><td colspan="6">No imports yet.</td></tr>{% endfor %}
+        </tbody>
+    </table>
+</div>
+<div class="card">
+    <h2>Rows needing review</h2>
+    <table>
+        <thead><tr><th>Batch</th><th>Row</th><th>Source</th><th>Error</th><th>Correct and reprocess</th></tr></thead>
+        <tbody>
+        {% for row in quarantined %}
+            <tr>
+                <td>{{ row.import_log.filename|default:'—' }}</td>
+                <td>{{ row.row_number|default:'—' }}</td>
+                <td>{{ row.get_source_type_display }}</td>
+                <td>{{ row.error_message }}</td>
+                <td>
+                    <form method="post" action="{% url 'reprocess_quarantined' row.pk %}">
+                        {% csrf_token %}
+                        <label for="payload-{{ row.pk }}">Corrected row as JSON</label>
+                        <textarea id="payload-{{ row.pk }}" name="payload" rows="5" required>{{ row.payload_json }}</textarea>
+                        <button type="submit">Save and reprocess</button>
+                    </form>
+                </td>
+            </tr>
+        {% empty %}<tr><td colspan="5">No quarantined rows.</td></tr>{% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

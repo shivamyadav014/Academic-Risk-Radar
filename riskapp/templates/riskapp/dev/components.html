@@ -1,0 +1,48 @@
+{% extends 'riskapp/base.html' %}
+{% load static %}
+{% block title %}Component gallery | Academic Risk Radar{% endblock %}
+{% block content %}
+<header class="page-header">
+    <p class="page-header__eyebrow">Design system · Debug only</p>
+    <div class="page-header__row">
+        <div>
+            <h1>Interface components</h1>
+            <p class="page-header__description">A quick preview of shared components in the current theme and viewport.</p>
+        </div>
+        <button class="button button-secondary theme-toggle" type="button" aria-label="Switch to dark theme">Toggle theme</button>
+    </div>
+</header>
+
+<section class="component-gallery" aria-labelledby="gallery-bands">
+    <h2 id="gallery-bands">Support bands</h2>
+    {% include 'riskapp/partials/band_badge.html' with band_class='low' band_label='Low' %}
+    {% include 'riskapp/partials/band_badge.html' with band_class='watch' band_label='Watch' %}
+    {% include 'riskapp/partials/band_badge.html' with band_class='elevated' band_label='Elevated' %}
+    {% include 'riskapp/partials/band_badge.html' with band_class='high' band_label='High' %}
+</section>
+
+<section class="component-gallery" aria-labelledby="gallery-cards">
+    <h2 id="gallery-cards">Cards and signals</h2>
+    {% include 'riskapp/partials/kpi_card.html' with label='Students supported' value='248' note='Across your workspace' icon='users' %}
+    {% include 'riskapp/partials/factor_bar.html' with label='Attendance pattern' value=68 explanation='A check-in may help understand what is getting in the way.' %}
+    {% include 'riskapp/partials/sparkline.html' with label='Recent progress trend' line_path='M2 28 L22 23 L42 25 L62 14 L82 18 L102 8 L118 11' area_path='M2 28 L22 23 L42 25 L62 14 L82 18 L102 8 L118 11 L118 36 L2 36 Z' %}
+    {% include 'riskapp/partials/trend_chip.html' with trend_direction='positive' trend_label='Moving in a positive direction' %}
+    {% include 'riskapp/partials/chart_card.html' with chart_id='component-preview-chart' chart_title='A 12-week overview' chart_description='Example chart, shown with its equivalent data table.' chart_headers=chart_headers chart_rows=chart_rows %}
+</section>
+
+<section class="component-gallery" aria-labelledby="gallery-feedback">
+    <h2 id="gallery-feedback">Feedback and next steps</h2>
+    {% include 'riskapp/partials/empty_state.html' with empty_id='gallery-empty' empty_icon='inbox' %}
+    {% include 'riskapp/partials/loading_skeleton.html' %}
+    {% include 'riskapp/partials/error_state.html' with error_id='gallery-error' %}
+    {% include 'riskapp/partials/toast.html' with toast_kind='success' toast_icon='check' toast_message='Your changes have been saved.' %}
+    {% include 'riskapp/partials/confirm_modal.html' with modal_id='gallery-confirm' modal_title='Confirm this action' modal_description='This is an example confirmation dialog.' %}
+    <button class="button button-secondary modal-trigger" type="button" data-modal-target="gallery-confirm">Open confirmation</button>
+    {% include 'riskapp/partials/drawer.html' with drawer_id='gallery-drawer' drawer_title='Student summary' drawer_trigger_label='Open detail panel' drawer_content='Drawer content can be loaded on demand.' %}
+</section>
+
+<section class="component-gallery" aria-labelledby="gallery-table">
+    <h2 id="gallery-table">Sortable, accessible table</h2>
+    {% include 'riskapp/partials/data_table.html' with table_label='Example students' headers=preview_headers rows=preview_rows empty_message='No rows to display.' %}
+</section>
+{% endblock %}

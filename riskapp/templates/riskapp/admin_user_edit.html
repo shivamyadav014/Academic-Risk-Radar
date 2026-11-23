@@ -1,0 +1,19 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Edit User Account | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Workspace · Administration</p>
+        <h1>Edit account</h1>
+        <p class="page-description">Update {{ account.username }}'s role and institution account settings.</p>
+    </div>
+</section>
+<div class="card">
+    <form method="post">
+        {% include 'riskapp/_institution_user_form.html' %}
+    </form>
+    <p><a href="{% url 'admin_users' %}">Back to accounts</a></p>
+</div>
+{% endblock %}

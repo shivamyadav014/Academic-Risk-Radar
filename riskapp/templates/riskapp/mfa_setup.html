@@ -1,0 +1,33 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Set up authenticator | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="card" aria-labelledby="mfa-title">
+    <p class="eyebrow">Required account protection</p>
+    <h1 id="mfa-title">Set up an authenticator</h1>
+    <p>Administrator access requires a time-based one-time password (TOTP) authenticator.</p>
+    <ol>
+        <li>Add a new account in your authenticator app using only the setup key, or scan/paste the provisioning URI if supported.</li>
+        <li>Enter the current six-digit code to confirm setup.</li>
+    </ol>
+    <p><strong>Setup key:</strong> <code>{{ secret }}</code></p>
+    <details>
+        <summary>Manual setup details</summary>
+        <p>Paste this URI into a compatible authenticator app: <code>{{ provisioning_uri }}</code></p>
+        <p>If the app reports an illegal character, use only the setup key above (not the URI, label, or issuer) and remove any spaces.</p>
+    </details>
+    <form method="post" autocomplete="off">
+        {% csrf_token %}
+        <button type="submit" name="action" value="regenerate">Generate a new setup key</button>
+    </form>
+    <form method="post" autocomplete="off">
+        {% csrf_token %}
+        <label for="mfa-code">Authenticator code</label>
+        <input id="mfa-code" name="code" type="text" inputmode="numeric" pattern="[0-9]{6}"
+               autocomplete="one-time-code" maxlength="6" required aria-describedby="mfa-code-help">
+        <p id="mfa-code-help">Enter the current six-digit code. Keep your setup key private; generating a new key invalidates the previous one.</p>
+        <button type="submit">Verify and enable MFA</button>
+    </form>
+</section>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% load ui_copy %}
+{% ui_copy_as as copy %}
+<dialog class="confirm-modal" id="{{ modal_id }}" aria-labelledby="{{ modal_id }}-title" aria-describedby="{{ modal_id }}-description">
+    <form method="dialog" class="confirm-modal__content">
+        <h2 id="{{ modal_id }}-title">{{ modal_title }}</h2>
+        <p id="{{ modal_id }}-description">{{ modal_description }}</p>
+        <div class="confirm-modal__actions">
+            <button class="button button-secondary" value="cancel">{{ copy.confirm.close }}</button>
+            <button class="button" value="confirm">{{ confirm_label|default:copy.confirm.accept }}</button>
+        </div>
+    </form>
+</dialog>

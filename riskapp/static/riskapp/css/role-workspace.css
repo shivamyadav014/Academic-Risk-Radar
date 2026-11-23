@@ -1,0 +1,426 @@
+html[data-role="student"],
+html[data-role="mentor"],
+html[data-role="instructor"],
+html[data-role="hod"],
+html[data-role="dean"],
+html[data-role="admin"] {
+    color-scheme: light;
+    --ink: #211a18;
+    --muted: #665b57;
+    --line: #eadbd5;
+    --canvas: #fff8f6;
+    --white: #fff;
+    --nav: #fff;
+    --nav-muted: #665b57;
+    --teal: #b5471d;
+    --teal-soft: #fff0e8;
+    --green: #15803d;
+    --green-soft: #f0fdf4;
+    --amber: #a16207;
+    --amber-soft: #fffbeb;
+    --red: #b4232f;
+    --red-soft: #fef2f2;
+    --blue: #2563eb;
+    --blue-soft: #eff6ff;
+    --shadow: 0 1px 3px rgb(49 29 20 / 5%), 0 10px 24px rgb(49 29 20 / 3%);
+
+    --color-canvas: #fff8f6;
+    --color-surface: #fff;
+    --color-surface-raised: #fff1eb;
+    --color-text: #211a18;
+    --color-text-muted: #665b57;
+    --color-border: #eadbd5;
+    --color-primary: #b5471d;
+    --color-primary-hover: #963c1b;
+    --color-primary-soft: #fff0e8;
+    --color-focus: #a34119;
+    --color-on-primary: #fff;
+    --color-low: #15803d;
+    --color-low-soft: #f0fdf4;
+    --color-watch: #92400e;
+    --color-watch-soft: #fffbeb;
+    --color-elevated: #9a3412;
+    --color-elevated-soft: #fff7ed;
+    --color-high: #b91c1c;
+    --color-high-soft: #fef2f2;
+    --color-info: #1d4ed8;
+    --color-info-soft: #eff6ff;
+    --color-danger: #b91c1c;
+    --color-danger-soft: #fef2f2;
+    --color-skeleton: #eadbd5;
+    --color-overlay: rgb(49 29 20 / 45%);
+    --shadow-mobile-nav: 0 -8px 28px rgb(49 29 20 / 12%);
+    --shadow-card: 0 1px 3px rgb(49 29 20 / 5%), 0 10px 24px rgb(49 29 20 / 3%);
+    --shadow-overlay: 0 20px 60px rgb(49 29 20 / 20%);
+    --student-sidebar: #fff;
+    --student-sidebar-active: #fff0e8;
+    --student-sidebar-text: #211a18;
+    --student-sidebar-muted: #665b57;
+    --student-sidebar-note: #fff1eb;
+    --color-white: #fff;
+    --color-nav-border-subtle: rgb(49 29 20 / 5%);
+    --color-nav-glow: transparent;
+    --color-nav-shadow: rgb(49 29 20 / 6%);
+    --color-nav-border: #eadbd5;
+    --color-nav-hover-border: #f2c4ae;
+    --color-nav-hover-surface: #fff1eb;
+    --color-nav-active: #b5471d;
+    --color-nav-icon: #665b57;
+    --color-brand-gradient-start: #fff1eb;
+    --shadow-brand: none;
+    --color-brand-caption: #665b57;
+    --color-nav-section-label: #665b57;
+    --color-privacy-border: #eadbd5;
+    --color-privacy-surface: #fff1eb;
+    --color-privacy-copy: #665b57;
+    --color-privacy-emphasis: #211a18;
+    --color-avatar-border: #f2c4ae;
+    --color-avatar-surface: #fff0e8;
+    --color-avatar-text: #7c2d12;
+    --color-account-name: #211a18;
+    --color-student-privacy-copy: #665b57;
+    --border-color: #eadbd5;
+    --surface: #fff;
+}
+
+html[data-role="student"] body,
+html[data-role="mentor"] body,
+html[data-role="instructor"] body,
+html[data-role="hod"] body,
+html[data-role="dean"] body,
+html[data-role="admin"] body,
+html[data-role="student"] .app-shell,
+html[data-role="mentor"] .app-shell,
+html[data-role="instructor"] .app-shell,
+html[data-role="hod"] .app-shell,
+html[data-role="dean"] .app-shell,
+html[data-role="admin"] .app-shell,
+html[data-role="student"] .main,
+html[data-role="mentor"] .main,
+html[data-role="instructor"] .main,
+html[data-role="hod"] .main,
+html[data-role="dean"] .main,
+html[data-role="admin"] .main {
+    background: #fff8f6;
+    color: #211a18;
+}
+
+html[data-role="student"] .topbar,
+html[data-role="mentor"] .topbar,
+html[data-role="instructor"] .topbar,
+html[data-role="hod"] .topbar,
+html[data-role="dean"] .topbar,
+html[data-role="admin"] .topbar {
+    border-bottom-color: #eadbd5;
+    background: #fff;
+    color: #211a18;
+}
+
+html[data-role="student"] .sidebar,
+html[data-role="mentor"] .sidebar,
+html[data-role="instructor"] .sidebar,
+html[data-role="hod"] .sidebar,
+html[data-role="dean"] .sidebar,
+html[data-role="admin"] .sidebar {
+    border-color: #eadbd5;
+    background: #fff;
+    color: #211a18;
+    box-shadow: 4px 0 18px rgb(49 29 20 / 4%);
+}
+
+html[data-role="student"] .brand,
+html[data-role="student"] .brand:hover,
+html[data-role="student"] .brand-name,
+html[data-role="student"] .account-name,
+html[data-role="mentor"] .brand,
+html[data-role="mentor"] .brand:hover,
+html[data-role="mentor"] .brand-name,
+html[data-role="mentor"] .account-name,
+html[data-role="instructor"] .brand,
+html[data-role="instructor"] .brand:hover,
+html[data-role="instructor"] .brand-name,
+html[data-role="instructor"] .account-name,
+html[data-role="hod"] .brand,
+html[data-role="hod"] .brand:hover,
+html[data-role="hod"] .brand-name,
+html[data-role="hod"] .account-name,
+html[data-role="dean"] .brand,
+html[data-role="dean"] .brand:hover,
+html[data-role="dean"] .brand-name,
+html[data-role="dean"] .account-name,
+html[data-role="admin"] .brand,
+html[data-role="admin"] .brand:hover,
+html[data-role="admin"] .brand-name,
+html[data-role="admin"] .account-name {
+    color: #211a18;
+}
+
+html[data-role="student"] .brand-caption,
+html[data-role="student"] .nav-label,
+html[data-role="student"] .nav-link,
+html[data-role="student"] .account-role,
+html[data-role="mentor"] .brand-caption,
+html[data-role="mentor"] .nav-label,
+html[data-role="mentor"] .nav-link,
+html[data-role="mentor"] .account-role,
+html[data-role="instructor"] .brand-caption,
+html[data-role="instructor"] .nav-label,
+html[data-role="instructor"] .nav-link,
+html[data-role="instructor"] .account-role,
+html[data-role="hod"] .brand-caption,
+html[data-role="hod"] .nav-label,
+html[data-role="hod"] .nav-link,
+html[data-role="hod"] .account-role,
+html[data-role="dean"] .brand-caption,
+html[data-role="dean"] .nav-label,
+html[data-role="dean"] .nav-link,
+html[data-role="dean"] .account-role,
+html[data-role="admin"] .brand-caption,
+html[data-role="admin"] .nav-label,
+html[data-role="admin"] .nav-link,
+html[data-role="admin"] .account-role {
+    color: #665b57;
+}
+
+html[data-role="student"] .nav-link:hover,
+html[data-role="student"] .nav-link.active,
+html[data-role="mentor"] .nav-link:hover,
+html[data-role="mentor"] .nav-link.active,
+html[data-role="instructor"] .nav-link:hover,
+html[data-role="instructor"] .nav-link.active,
+html[data-role="hod"] .nav-link:hover,
+html[data-role="hod"] .nav-link.active,
+html[data-role="dean"] .nav-link:hover,
+html[data-role="dean"] .nav-link.active,
+html[data-role="admin"] .nav-link:hover,
+html[data-role="admin"] .nav-link.active {
+    border-color: #f2c4ae;
+    background: #fff0e8;
+    color: #7c2d12;
+}
+
+html[data-role="student"] .nav-link.active,
+html[data-role="mentor"] .nav-link.active,
+html[data-role="instructor"] .nav-link.active,
+html[data-role="hod"] .nav-link.active,
+html[data-role="dean"] .nav-link.active,
+html[data-role="admin"] .nav-link.active {
+    box-shadow: inset 3px 0 0 #b5471d;
+}
+
+html[data-role="student"] .nav-icon,
+html[data-role="mentor"] .nav-icon,
+html[data-role="instructor"] .nav-icon,
+html[data-role="hod"] .nav-icon,
+html[data-role="dean"] .nav-icon,
+html[data-role="admin"] .nav-icon {
+    color: #b5471d;
+}
+
+html[data-role="student"] .privacy-note,
+html[data-role="mentor"] .privacy-note,
+html[data-role="instructor"] .privacy-note,
+html[data-role="hod"] .privacy-note,
+html[data-role="dean"] .privacy-note,
+html[data-role="admin"] .privacy-note {
+    border-color: #eadbd5;
+    background: #fff1eb;
+    color: #665b57;
+}
+
+html[data-role="student"] .privacy-note strong,
+html[data-role="mentor"] .privacy-note strong,
+html[data-role="instructor"] .privacy-note strong,
+html[data-role="hod"] .privacy-note strong,
+html[data-role="dean"] .privacy-note strong,
+html[data-role="admin"] .privacy-note strong {
+    color: #211a18;
+}
+
+html[data-role="student"] .theme-toggle,
+html[data-role="mentor"] .theme-toggle,
+html[data-role="instructor"] .theme-toggle,
+html[data-role="hod"] .theme-toggle,
+html[data-role="dean"] .theme-toggle,
+html[data-role="admin"] .theme-toggle {
+    display: none;
+}
+
+html[data-role="student"] .page-heading h1,
+html[data-role="mentor"] .page-heading h1,
+html[data-role="instructor"] .page-heading h1,
+html[data-role="hod"] .page-heading h1,
+html[data-role="dean"] .page-heading h1,
+html[data-role="admin"] .page-heading h1 {
+    color: #0f172a;
+    font-size: clamp(25px, 2.5vw, 30px);
+    letter-spacing: -.025em;
+}
+
+html[data-role="student"] .page-description,
+html[data-role="mentor"] .page-description,
+html[data-role="instructor"] .page-description,
+html[data-role="hod"] .page-description,
+html[data-role="dean"] .page-description,
+html[data-role="admin"] .page-description {
+    color: #526078;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+html[data-role="student"] .card,
+html[data-role="student"] .metric,
+html[data-role="student"] .chart-card,
+html[data-role="student"] .filter-bar,
+html[data-role="student"] .chart-card__table,
+html[data-role="mentor"] .card,
+html[data-role="mentor"] .metric,
+html[data-role="mentor"] .chart-card,
+html[data-role="mentor"] .filter-bar,
+html[data-role="mentor"] .chart-card__table,
+html[data-role="instructor"] .card,
+html[data-role="instructor"] .metric,
+html[data-role="instructor"] .chart-card,
+html[data-role="instructor"] .filter-bar,
+html[data-role="instructor"] .chart-card__table,
+html[data-role="hod"] .card,
+html[data-role="hod"] .metric,
+html[data-role="hod"] .chart-card,
+html[data-role="hod"] .filter-bar,
+html[data-role="hod"] .chart-card__table,
+html[data-role="dean"] .card,
+html[data-role="dean"] .metric,
+html[data-role="dean"] .chart-card,
+html[data-role="dean"] .filter-bar,
+html[data-role="dean"] .chart-card__table,
+html[data-role="admin"] .card,
+html[data-role="admin"] .metric,
+html[data-role="admin"] .chart-card,
+html[data-role="admin"] .filter-bar,
+html[data-role="admin"] .chart-card__table {
+    border-color: #eadbd5;
+    border-radius: 9px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgb(49 29 20 / 5%);
+}
+
+html[data-role="student"] .metric,
+html[data-role="mentor"] .metric,
+html[data-role="instructor"] .metric,
+html[data-role="hod"] .metric,
+html[data-role="dean"] .metric,
+html[data-role="admin"] .metric {
+    min-height: 148px;
+    padding: 18px;
+}
+
+html[data-role="student"] .metric::before,
+html[data-role="mentor"] .metric::before,
+html[data-role="instructor"] .metric::before,
+html[data-role="hod"] .metric::before,
+html[data-role="dean"] .metric::before,
+html[data-role="admin"] .metric::before {
+    background: linear-gradient(90deg, #b5471d, #f0ab84);
+}
+
+html[data-role="student"] th,
+html[data-role="mentor"] th,
+html[data-role="instructor"] th,
+html[data-role="hod"] th,
+html[data-role="dean"] th,
+html[data-role="admin"] th {
+    background: #fff1eb;
+    color: #665b57;
+}
+
+html[data-role="student"] td,
+html[data-role="student"] th,
+html[data-role="mentor"] td,
+html[data-role="mentor"] th,
+html[data-role="instructor"] td,
+html[data-role="instructor"] th,
+html[data-role="hod"] td,
+html[data-role="hod"] th,
+html[data-role="dean"] td,
+html[data-role="dean"] th,
+html[data-role="admin"] td,
+html[data-role="admin"] th {
+    border-color: #eadbd5;
+    font-size: 12px;
+}
+
+html[data-role="student"] tbody tr:hover,
+html[data-role="mentor"] tbody tr:hover,
+html[data-role="instructor"] tbody tr:hover,
+html[data-role="hod"] tbody tr:hover,
+html[data-role="dean"] tbody tr:hover,
+html[data-role="admin"] tbody tr:hover {
+    background: #fff8f6;
+}
+
+html[data-role="student"] input,
+html[data-role="student"] select,
+html[data-role="student"] textarea,
+html[data-role="mentor"] input,
+html[data-role="mentor"] select,
+html[data-role="mentor"] textarea,
+html[data-role="instructor"] input,
+html[data-role="instructor"] select,
+html[data-role="instructor"] textarea,
+html[data-role="hod"] input,
+html[data-role="hod"] select,
+html[data-role="hod"] textarea,
+html[data-role="dean"] input,
+html[data-role="dean"] select,
+html[data-role="dean"] textarea,
+html[data-role="admin"] input,
+html[data-role="admin"] select,
+html[data-role="admin"] textarea {
+    border-color: #eadbd5;
+    border-radius: 8px;
+    background: #fffaf7;
+    color: #211a18;
+}
+
+html[data-role="student"] .mentor-workspace,
+html[data-role="mentor"] .mentor-workspace,
+html[data-role="instructor"] .mentor-workspace,
+html[data-role="hod"] .mentor-workspace,
+html[data-role="dean"] .mentor-workspace,
+html[data-role="admin"] .mentor-workspace {
+    color: #211a18;
+}
+
+html[data-role="mentor"] .nav-link.active { background: #fff0e8; color: #7c2d12; }
+html[data-role="mentor"] .nav-link.active { box-shadow: inset 3px 0 0 #b5471d; }
+html[data-role="mentor"] .mentor-welcome .eyebrow,
+html[data-role="mentor"] .mentor-page-heading .eyebrow,
+html[data-role="mentor"] .mentor-section-heading .eyebrow { color: #b5471d; }
+html[data-role="mentor"] .mentor-welcome__actions .button { border-color: #b5471d; background: #b5471d; }
+html[data-role="mentor"] .mentor-welcome__actions .button:hover { border-color: #963c1b; background: #963c1b; }
+html[data-role="mentor"] .mentor-demo-badge { border-color: #f2c4ae; background: #fff0e8; color: #7c2d12; }
+html[data-role="mentor"] .mentor-kpi,
+html[data-role="mentor"] .mentor-chart-grid .chart-card,
+html[data-role="mentor"] .mentor-panel,
+html[data-role="mentor"] .mentor-table-panel,
+html[data-role="mentor"] .mentor-risk-panel,
+html[data-role="mentor"] .mentor-sessions-panel { border-color: #eadbd5; border-radius: 9px; }
+html[data-role="mentor"] .mentor-kpi { border-top-color: #b5471d; }
+html[data-role="mentor"] .mentor-kpi--high { border-top-color: #dc2626; }
+html[data-role="mentor"] .mentor-kpi--medium { border-top-color: #d97706; }
+html[data-role="mentor"] .mentor-kpi--improving { border-top-color: #16a34a; }
+html[data-role="mentor"] .mentor-row-action,
+html[data-role="mentor"] .mentor-risk-card__top a:hover,
+html[data-role="mentor"] .mentor-session-list a:hover { color: #963c1b; }
+html[data-role="mentor"] .mentor-session-date { color: #b5471d; }
+
+@media (max-width: 760px) {
+    html[data-role="student"] .dashboard-kpis,
+    html[data-role="mentor"] .dashboard-kpis,
+    html[data-role="instructor"] .dashboard-kpis,
+    html[data-role="hod"] .dashboard-kpis,
+    html[data-role="dean"] .dashboard-kpis,
+    html[data-role="admin"] .dashboard-kpis {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}

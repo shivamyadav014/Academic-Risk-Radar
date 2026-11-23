@@ -1,0 +1,30 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Notification Preferences | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Your workspace · Preferences</p>
+        <h1>Notification preferences</h1>
+        <p class="page-description">Choose how you receive academic support updates. Email uses your institution’s configured mail service.</p>
+    </div>
+</section>
+<div class="card preference-card">
+    <div class="panel-heading">
+        <div><h2>Stay in the loop</h2><p>SMS notifications are not enabled until an institution-approved provider is configured.</p></div>
+    </div>
+    <form method="post" class="preference-form">
+        {% csrf_token %}
+        <label><input type="checkbox" name="email_enabled" {% if preference.email_enabled %}checked{% endif %}> Receive email notifications</label>
+        <label>Email frequency
+            <select name="digest_frequency">
+                {% for value, label in preference.FREQUENCY_CHOICES %}
+                    <option value="{{ value }}" {% if preference.digest_frequency == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <button type="submit">Save preferences</button>
+    </form>
+</div>
+{% endblock %}

@@ -1,0 +1,13 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+*.sqlite3
+staticfiles/
+media/
+*.log
+/test_output.txt
+.coverage
+htmlcov/
+.ruff_cache/
+/perf/results/

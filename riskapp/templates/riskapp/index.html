@@ -1,0 +1,68 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Students | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Student success · Directory</p>
+        <h1>Student snapshot</h1>
+        <p class="page-description">A role-scoped view of student support signals. Open an individual profile for assessment context and mentoring history.</p>
+    </div>
+    <a class="button button-secondary" href="{% url 'dashboard' %}">&larr; Back to overview</a>
+</section>
+
+<section class="card">
+    <div class="panel-heading">
+        <div>
+            <h2>Students in your scope</h2>
+            <p>{{ page_obj.paginator.count }} student{{ page_obj.paginator.count|pluralize }} in your authorized scope</p>
+        </div>
+        <span class="badge">{{ user_role|title }} view</span>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Student</th>
+                    <th>Programme</th>
+                    <th>Mentor</th>
+                    <th>Current support need</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for student in page_obj %}
+                <tr>
+                    <td>
+                        <a class="student-name" href="{% url 'student_detail' student.id %}">{{ student.name }}</a>
+                        <div class="muted student-id">{{ student.student_id }}</div>
+                    </td>
+                    <td>{{ student.programme|default:"Not specified" }}</td>
+                    <td>{{ student.mentor.name|default:"Unassigned" }}</td>
+                    <td>
+                        {% with latest=student.risk_snapshots.first %}
+                            {% if latest %}
+                                <span class="badge {{ latest.band }}">{{ latest.band|title }}</span>
+                            {% else %}
+                                <span class="badge">Not assessed</span>
+                            {% endif %}
+                        {% endwith %}
+                    </td>
+                    <td><a class="panel-link" href="{% url 'student_detail' student.id %}">View profile &rarr;</a></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="empty-state">No students are available in your current scope.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.has_other_pages %}
+    <nav class="pagination" aria-label="Student directory pages">
+        {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+        <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+    </nav>
+    {% endif %}
+</section>
+{% endblock %}

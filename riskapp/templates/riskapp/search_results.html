@@ -1,0 +1,53 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Search students | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Workspace · Search</p>
+        <h1>Find a student</h1>
+        <p class="page-description">Search is limited to student records you are authorized to view.</p>
+    </div>
+</section>
+
+<form class="card search-page-form" method="get" action="{% url 'search' %}">
+    <label for="student-search-query">Student name or student ID</label>
+    <div class="search-input-row">
+        <input id="student-search-query" name="q" type="search" value="{{ query }}" maxlength="100" required>
+        <button class="button" type="submit">Search</button>
+    </div>
+</form>
+
+{% if query %}
+<section class="card" aria-live="polite">
+    <div class="panel-heading">
+        <div><h2>Search results</h2><p>{{ page_obj.paginator.count }} matching student{{ page_obj.paginator.count|pluralize }}</p></div>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Student</th><th>Programme</th><th>Mentor</th><th></th></tr></thead>
+            <tbody>
+                {% for student in page_obj %}
+                <tr>
+                    <td><strong>{{ student.name }}</strong><div class="muted">{{ student.student_id }}</div></td>
+                    <td>{{ student.programme|default:"Not specified" }}</td>
+                    <td>{{ student.mentor.name|default:"Unassigned" }}</td>
+                    <td><a class="panel-link" href="{% url 'student_detail' student.pk %}">View profile &rarr;</a></td>
+                </tr>
+                {% empty %}
+                <tr><td class="empty-state" colspan="4">No matching students were found in your authorized scope.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.has_other_pages %}
+    <nav class="pagination" aria-label="Search result pages">
+        {% if page_obj.has_previous %}<a href="?q={{ query|urlencode }}&amp;page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+        <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}<a href="?q={{ query|urlencode }}&amp;page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+    </nav>
+    {% endif %}
+</section>
+{% endif %}
+{% endblock %}

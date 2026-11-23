@@ -1,0 +1,62 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Mentor Overview | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<div class="mentor-workspace">
+    <section class="mentor-welcome">
+        <div><p class="eyebrow">Faculty mentor workspace</p><h1>Welcome back, {{ mentor_profile.name|default:user.get_full_name|default:user.username }}.</h1><p class="page-description">Here is the academic progress and mentoring overview of your assigned students.</p></div>
+        <div class="mentor-welcome__actions">{% if mentor_demo_data %}<span class="mentor-demo-badge">Demo data</span>{% endif %}<form method="get" action="{% url 'dashboard' %}" class="mentor-period-select"><label for="mentor-semester">Academic year / semester</label><select id="mentor-semester" name="semester" onchange="this.form.requestSubmit()"><option value="">All available periods</option>{% for semester in mentor_semesters %}<option value="{{ semester }}"{% if selected_mentor_semester == semester %} selected{% endif %}>{{ semester }}</option>{% endfor %}</select></form><a class="button" href="{% url 'mentor_interventions' %}">Record intervention</a></div>
+    </section>
+
+    <section class="mentor-kpis" aria-label="Assigned mentee overview">
+        <article class="mentor-kpi"><span>Total assigned mentees</span><strong>{{ mentor_total }}</strong><small>Current authorized scope</small></article>
+        <article class="mentor-kpi mentor-kpi--high"><span>High support signal</span><strong>{{ mentor_high_count }}</strong><small>Needs timely supportive review</small></article>
+        <article class="mentor-kpi mentor-kpi--medium"><span>Medium support signal</span><strong>{{ mentor_medium_count }}</strong><small>Watch and elevated bands</small></article>
+        <article class="mentor-kpi mentor-kpi--improving"><span>Improving</span><strong>{{ mentor_improving_count }}</strong><small>Lower score on same-model snapshots</small></article>
+    </section>
+
+    <section class="mentor-chart-grid" aria-label="Recent support snapshots">
+        <h2 class="sr-only">Recent support snapshots</h2>
+        {% include 'riskapp/partials/chart_card.html' with chart_id='mentor-risk-distribution' chart_title='Current risk distribution' chart_description='Assigned mentees with a current low, medium, or high support signal.' chart_data=mentor_distribution_chart chart_headers=mentor_distribution_headers chart_rows=mentor_distribution_rows table_caption='Current support signals for assigned mentees' %}
+        {% include 'riskapp/partials/chart_card.html' with chart_id='mentor-risk-trend' chart_title='High support signals over time' chart_description='Monthly count of assigned mentees with a high support signal.' chart_data=mentor_trend_chart chart_headers=mentor_trend_headers chart_rows=mentor_trend_rows table_caption='Monthly high support signal trend' %}
+    </section>
+    <p class="mentor-guidance">Support, not judgement. Support indicators guide mentoring conversations. They are temporary, human-reviewed, and never eligibility or disciplinary decisions.</p>
+
+    <section class="mentor-table-panel" aria-labelledby="mentor-mentees-title">
+        <header class="mentor-section-heading"><div><p class="eyebrow">Your assigned students</p><h2 id="mentor-mentees-title">My mentees</h2></div><a class="panel-link" href="{% url 'index' %}">Open mentee directory</a></header>
+        <div class="mentor-table-tools"><label class="mentor-search"><span class="sr-only">Search assigned mentees</span><input type="search" placeholder="Search name or ID" data-mentor-search></label><label><span class="sr-only">Filter by risk</span><select aria-label="Filter by risk" data-mentor-risk-filter><option value="all">All students</option><option value="high">High risk</option><option value="medium">Medium risk</option><option value="low">Low risk</option></select></label><label><span class="sr-only">Filter by trend</span><select aria-label="Filter by trend" data-mentor-trend-filter><option value="all">All trends</option><option value="improving">Improving</option><option value="worsening">Worsening</option><option value="steady">Steady</option></select></label></div>
+        <div class="mentor-table-scroll"><table class="mentor-table"><thead><tr><th>Student</th><th>Department</th><th>Semester</th><th>Attendance</th><th>Internal marks</th><th>Assignments</th><th>Risk band</th><th>Trend</th><th>Last session</th><th>Action</th></tr></thead><tbody data-mentor-rows>
+            {% for row in mentee_rows %}
+            <tr data-mentor-row data-risk="{% if row.risk_band == 'high' %}high{% elif row.risk_band == 'low' %}low{% elif row.risk_band %}medium{% else %}unavailable{% endif %}" data-trend="{{ row.trend|lower }}" data-search="{{ row.student.student_id|lower }} {{ row.student.name|lower }}">
+                <td><span class="mentor-student-id">{{ row.student.student_id }}</span><a class="mentor-student-name" href="{% url 'student_detail' row.student.pk %}">{{ row.student.name }}</a></td>
+                <td>{{ row.student.department|default:'—' }}</td><td>{{ row.semester|default:'—' }}</td>
+                <td>{% if row.attendance != None %}{{ row.attendance|floatformat:0 }}%{% else %}—{% endif %}</td>
+                <td>{% if row.assessment != None %}{{ row.assessment|floatformat:0 }}%{% else %}—{% endif %}</td>
+                <td>{% if row.assignment_completion != None %}{{ row.assignment_completion|floatformat:0 }}%{% else %}—{% endif %}</td>
+                <td>{% if row.snapshot %}<span class="mentor-risk-badge mentor-risk-badge--{{ row.snapshot.band }}">{{ row.snapshot.band|title }}</span>{% else %}<span class="mentor-trend">Awaiting records</span>{% endif %}</td>
+                <td><span class="mentor-trend mentor-trend--{{ row.trend|lower }}">{{ row.trend }}</span></td>
+                <td>{% if row.last_session %}{{ row.last_session|date:'M j, Y' }}{% else %}Not recorded{% endif %}</td>
+                <td><a class="mentor-row-action" href="{% url 'student_detail' row.student.pk %}">View profile</a></td>
+            </tr>
+            {% empty %}<tr><td colspan="10" class="mentor-empty">No students are currently assigned to your mentor account.</td></tr>{% endfor %}
+        </tbody></table><p class="mentor-no-results" data-mentor-no-results hidden>No mentees match those filters.</p></div>
+    </section>
+
+    <section class="mentor-bottom-grid">
+        <article class="mentor-risk-panel"><header class="mentor-section-heading"><div><p class="eyebrow">Early support</p><h2>Alert queue</h2></div><a class="panel-link" href="{% url 'mentor_inbox' %}">Open support queue</a></header>
+            {% for row in mentee_rows %}{% if row.snapshot and row.snapshot.band != 'low' %}
+            <div class="mentor-risk-card"><div class="mentor-risk-card__top"><div><a href="{% url 'student_detail' row.student.pk %}">{{ row.student.name }}</a><span>{{ row.student.student_id }} · {{ row.student.department|default:'Department not recorded' }}</span></div><span class="mentor-risk-badge mentor-risk-badge--{{ row.snapshot.band }}">{{ row.snapshot.band|title }}</span></div>
+                <p class="mentor-risk-card__trend">{{ row.trend }}{% if row.last_session %} · Last session {{ row.last_session|date:'M j' }}{% else %} · No session recorded{% endif %}</p>
+                <p class="mentor-factor-note">Contribution points explain the support signal; they are not attendance or marks percentages.</p><div class="mentor-factor-list">{% for factor in row.factors %}<span>{{ factor.name|title }} <small>{{ factor.weighted_contribution|floatformat:1 }} contribution pts</small></span>{% empty %}<span>Factor details are not available</span>{% endfor %}</div>
+                <p class="mentor-next-action">{{ row.next_action }}</p><a class="mentor-row-action" href="{% url 'student_detail' row.student.pk %}">View risk details</a>
+            </div>
+            {% endif %}{% empty %}<p class="mentor-empty">No current snapshots are available for assigned mentees.</p>{% endfor %}
+            {% if mentor_at_risk_count == 0 %}<p class="mentor-empty">No assigned mentees currently have a medium or high support signal.</p>{% endif %}
+        </article>
+        <article class="mentor-sessions-panel"><header class="mentor-section-heading"><div><p class="eyebrow">Follow-through</p><h2>Upcoming follow-ups</h2></div><a class="panel-link" href="{% url 'mentor_sessions' %}">Session history</a></header>
+            <ol class="mentor-session-list">{% for item in follow_up_items %}<li><span class="mentor-session-date">{{ item.follow_up_due_at|date:'M j' }}</span><div><a href="{% url 'student_detail' item.student.pk %}">{{ item.student.name }}</a><p>{{ item.action_type|title }}{% if item.summary %} · {{ item.summary|truncatechars:92 }}{% endif %}</p></div><span class="mentor-session-time">{{ item.follow_up_due_at|date:'g:i A' }}</span></li>{% empty %}<li class="mentor-empty">No follow-ups scheduled yet.</li>{% endfor %}</ol>
+        </article>
+    </section>
+</div>
+{% endblock %}

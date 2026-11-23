@@ -1,0 +1,18 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}API reference | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Developer reference</p>
+        <h1>API reference</h1>
+        <p class="page-description">The versioned API uses Django session authentication and returns paginated, institution-scoped data.</p>
+    </div>
+</section>
+<section class="card">
+    <h2>OpenAPI contract</h2>
+    <p>Download the machine-readable OpenAPI 3.1 specification for request paths, authentication, and response behavior.</p>
+    <a class="button" href="{% url 'api_schema' %}">Open OpenAPI schema</a>
+</section>
+{% endblock %}

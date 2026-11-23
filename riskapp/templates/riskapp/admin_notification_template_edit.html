@@ -1,0 +1,26 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Edit Message Template | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Workspace · Administration</p>
+        <h1>Edit notification template</h1>
+        <p class="page-description">Changes apply to future messages using the “{{ template.key }}” template.</p>
+    </div>
+</section>
+<div class="card">
+    <form method="post">
+        {% csrf_token %}
+        {% for field in form %}
+            <label>{{ field.label }}{{ field }}{% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}</label>
+        {% endfor %}
+        {% for error in form.non_field_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+        <div class="actions">
+            <button type="submit">Update template</button>
+            <a class="button button-secondary" href="{% url 'admin_notification_templates' %}">Cancel</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

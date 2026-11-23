@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>{{ title }}</title>
+</head>
+<body class="pdf-report">
+    <header class="pdf-report__header">
+        <h1>{{ title }}</h1>
+        <p>Academic Risk Radar · Authorized support workspace</p>
+    </header>
+    <table>
+        <thead>
+            <tr>{% for header in headers %}<th scope="col">{{ header }}</th>{% endfor %}</tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+            <tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>
+            {% empty %}
+            <tr><td colspan="{{ headers|length }}">No records are available for this report.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <footer class="pdf-report__footer">Private academic information · Support, not judgement</footer>
+</body>
+</html>

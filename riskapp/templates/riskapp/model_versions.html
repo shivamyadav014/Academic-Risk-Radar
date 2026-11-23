@@ -1,0 +1,76 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Model Versions | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Workspace · Model governance</p>
+        <h1>Risk model versions</h1>
+        <p class="page-description">Review weighted academic indicators, preview band changes, and keep a clear history of active scoring models.</p>
+    </div>
+</section>
+<div class="card">
+    <h2>Create and preview a model version</h2>
+    <form method="post" class="actions">
+        {% csrf_token %}<input type="hidden" name="action" value="recompute">
+        <label>Recompute cohort
+            <select name="department">
+                <option value="">Entire institution</option>
+                {% for department in departments %}<option value="{{ department }}">{{ department }} department</option>{% endfor %}
+            </select>
+        </label>
+        <button type="submit">Queue cohort recomputation</button>
+    </form>
+    <form method="post">
+        {% csrf_token %}
+        <label>Version name<input type="text" name="version_name" value="{{ form_values.version_name|default:'v-next' }}" required></label>
+        <div class="grid">
+            <label>Attendance weight<input type="number" min="0" step="0.01" name="attendance_weight" value="{{ form_values.attendance_weight|default:'0.35' }}" required></label>
+            <label>Assessment weight<input type="number" min="0" step="0.01" name="assessment_weight" value="{{ form_values.assessment_weight|default:'0.35' }}" required></label>
+            <label>Assignment weight<input type="number" min="0" step="0.01" name="assignment_weight" value="{{ form_values.assignment_weight|default:'0.20' }}" required></label>
+            <label>LMS weight<input type="number" min="0" step="0.01" name="lms_weight" value="{{ form_values.lms_weight|default:'0.10' }}" required></label>
+            <label>Watch band starts at<input type="number" min="0" max="100" step="0.01" name="low_threshold" value="{{ form_values.low_threshold|default:'35' }}" required></label>
+            <label>Elevated band starts at<input type="number" min="0" max="100" step="0.01" name="medium_threshold" value="{{ form_values.medium_threshold|default:'55' }}" required></label>
+            <label>High band starts at<input type="number" min="0" max="100" step="0.01" name="high_threshold" value="{{ form_values.high_threshold|default:'75' }}" required></label>
+            <label>Sudden-drop threshold (standard deviations)<input type="number" min="0.01" step="0.1" name="sudden_drop_k" value="{{ form_values.sudden_drop_k|default:'3' }}" required></label>
+        </div>
+        <div class="actions">
+            <button type="submit" name="action" value="preview">Preview band changes</button>
+            <button type="submit" name="action" value="create">Save and activate version</button>
+        </div>
+    </form>
+    {% if preview %}
+    <div class="alert-box">
+        Preview on {{ preview.based_on }} latest student snapshots: {{ preview.changed }} would change band.
+        Low: {{ preview.bands.low }}, Watch: {{ preview.bands.watch }}, Elevated: {{ preview.bands.elevated }}, High: {{ preview.bands.high }}.
+    </div>
+    {% endif %}
+</div>
+<div class="card">
+    <h2>Version history and rollback</h2>
+    <table>
+        <thead><tr><th>Name</th><th>Effective</th><th>Weights (A/M/As/LMS)</th><th>Thresholds (watch/elevated/high)</th><th>Drop k</th><th>State</th><th></th></tr></thead>
+        <tbody>
+        {% for version in versions %}
+            <tr>
+                <td>{{ version.version_name }}</td><td>{{ version.effective_from }}</td>
+                <td>{{ version.attendance_weight }} / {{ version.assessment_weight }} / {{ version.assignment_weight }} / {{ version.lms_weight }}</td>
+                <td>{{ version.low_threshold }} / {{ version.medium_threshold }} / {{ version.high_threshold }}</td>
+                <td>{{ version.sudden_drop_k }}</td>
+                <td>{% if version.is_active %}Active{% else %}Inactive{% endif %}</td>
+                <td>
+                    {% if not version.is_active %}
+                    <form method="post">
+                        {% csrf_token %}<input type="hidden" name="action" value="activate">
+                        <input type="hidden" name="version_id" value="{{ version.id }}">
+                        <button type="submit">Rollback / activate</button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+        {% empty %}<tr><td colspan="6">No versions logged yet.</td></tr>{% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

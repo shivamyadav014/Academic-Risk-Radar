@@ -1,0 +1,8 @@
+<div class="factor-bar">
+    <div class="factor-bar__heading">
+        <span>{{ label }}</span>
+        <span>{{ value }}%</span>
+    </div>
+    <progress class="factor-bar__progress" max="100" value="{{ value }}" aria-label="{{ label }}"></progress>
+    {% if explanation %}<p class="factor-bar__explanation">{{ explanation }}</p>{% endif %}
+</div>

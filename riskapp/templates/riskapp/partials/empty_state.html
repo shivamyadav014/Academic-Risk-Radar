@@ -1,0 +1,8 @@
+{% load ui_copy %}
+{% ui_copy_as as copy %}
+<section class="empty-state-card" aria-labelledby="{{ empty_id }}-title">
+    <span class="empty-state-card__icon">{% include 'riskapp/partials/icon.html' with icon_name=empty_icon|default:'inbox' %}</span>
+    <h2 id="{{ empty_id }}-title">{{ empty_title|default:copy.empty.title }}</h2>
+    <p>{{ empty_body|default:copy.empty.body }}</p>
+    {% if action_url %}<a class="button button-secondary" href="{{ action_url }}">{{ action_label }}</a>{% endif %}
+</section>

@@ -1,0 +1,13 @@
+{% load ui_copy %}
+{% ui_copy_as as copy %}
+{% if drawer_trigger_label %}<button class="button button-secondary drawer-trigger" type="button" data-drawer-target="{{ drawer_id }}"{% if drawer_url %} hx-get="{{ drawer_url }}" hx-target="#{{ drawer_id }}-content" hx-trigger="click"{% endif %}>{{ drawer_trigger_label }}</button>{% endif %}
+<section class="drawer" id="{{ drawer_id }}" role="dialog" aria-modal="true" aria-labelledby="{{ drawer_id }}-title" tabindex="-1" hidden>
+    <div class="drawer__backdrop" data-drawer-close tabindex="-1"></div>
+    <div class="drawer__panel">
+        <header class="drawer__header">
+            <h2 id="{{ drawer_id }}-title">{{ drawer_title }}</h2>
+            <button class="icon-button" type="button" data-drawer-close aria-label="{{ copy.drawer.close }}">{% include 'riskapp/partials/icon.html' with icon_name='close' %}</button>
+        </header>
+        <div class="drawer__content" id="{{ drawer_id }}-content">{{ drawer_content }}</div>
+    </div>
+</section>

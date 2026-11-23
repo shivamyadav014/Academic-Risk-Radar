@@ -1,0 +1,119 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Mentor Inbox | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Student success · Follow-up</p>
+        <h1>Mentor alert inbox</h1>
+        <p class="page-description">Support signals are a prompt for a human conversation. Acknowledge timely alerts; overdue alerts are escalated to the department head.</p>
+    </div>
+    <span class="badge">People-first support</span>
+</section>
+
+<section class="card">
+    <form method="get" aria-label="Filter mentor alerts" class="grid">
+        <label for="alert-search">Student name or ID<input id="alert-search" type="search" name="q" value="{{ filters.q }}" placeholder="Search assigned mentees"></label>
+        <label for="alert-status">Status<select id="alert-status" name="status">
+            <option value="all"{% if filters.status == 'all' %} selected{% endif %}>All statuses</option>
+            <option value="pending"{% if filters.status == 'pending' %} selected{% endif %}>Pending</option>
+            <option value="acknowledged"{% if filters.status == 'acknowledged' %} selected{% endif %}>Acknowledged</option>
+            <option value="escalated"{% if filters.status == 'escalated' %} selected{% endif %}>Escalated</option>
+            <option value="resolved"{% if filters.status == 'resolved' %} selected{% endif %}>Resolved</option>
+        </select></label>
+        <label for="alert-band">Support band<select id="alert-band" name="band">
+            <option value="all"{% if filters.band == 'all' %} selected{% endif %}>All bands</option>
+            <option value="high"{% if filters.band == 'high' %} selected{% endif %}>High</option>
+            <option value="elevated"{% if filters.band == 'elevated' %} selected{% endif %}>Elevated</option>
+            <option value="watch"{% if filters.band == 'watch' %} selected{% endif %}>Watch</option>
+            <option value="low"{% if filters.band == 'low' %} selected{% endif %}>Low</option>
+        </select></label>
+        <label for="alert-sla">Acknowledgement SLA<select id="alert-sla" name="sla">
+            <option value="all"{% if filters.sla == 'all' %} selected{% endif %}>All deadlines</option>
+            <option value="overdue"{% if filters.sla == 'overdue' %} selected{% endif %}>Past due</option>
+            <option value="due_24h"{% if filters.sla == 'due_24h' %} selected{% endif %}>Due within 24 hours</option>
+            <option value="on_track"{% if filters.sla == 'on_track' %} selected{% endif %}>More than 24 hours</option>
+            <option value="no_deadline"{% if filters.sla == 'no_deadline' %} selected{% endif %}>No deadline set</option>
+        </select></label>
+        <label for="false-positive-filter">False-positive review<select id="false-positive-filter" name="false_positive">
+            <option value="all"{% if filters.false_positive == 'all' %} selected{% endif %}>All alerts</option>
+            <option value="flagged"{% if filters.false_positive == 'flagged' %} selected{% endif %}>Flagged</option>
+            <option value="unflagged"{% if filters.false_positive == 'unflagged' %} selected{% endif %}>Not flagged</option>
+        </select></label>
+        <div class="actions"><button type="submit">Apply filters</button><a class="button button-secondary" href="{% url 'mentor_inbox' %}">Clear filters</a></div>
+    </form>
+</section>
+
+<section class="card">
+    <header class="panel-heading">
+        <div><h2>Alerts in your scope</h2><p>{{ page_obj.paginator.count }} alert{{ page_obj.paginator.count|pluralize }} · Up to 25 per page</p></div>
+        <div class="actions" role="group" aria-label="Choose alert layout">
+            <button type="button" class="button button-secondary" data-alert-view="table" aria-pressed="true">Table view</button>
+            <button type="button" class="button button-secondary" data-alert-view="cards" aria-pressed="false">Card view</button>
+        </div>
+    </header>
+
+    <form method="post" action="{% url 'acknowledge_alerts' %}" id="bulk-alert-form" class="actions">
+        {% csrf_token %}
+        <button type="submit" data-confirm="Acknowledge the selected alerts?">Acknowledge selected</button>
+        <button type="submit" formaction="{% url 'resolve_alerts' %}" data-confirm="Resolve the selected alerts?">Resolve selected</button>
+    </form>
+
+    <div id="alert-table-view" class="table-wrap">
+        <table>
+            <thead><tr><th scope="col">Select</th><th scope="col">Mentee</th><th scope="col">Support band</th><th scope="col">Leading factors</th><th scope="col">Created</th><th scope="col">SLA state</th><th scope="col">Actions</th></tr></thead>
+            <tbody>
+            {% for alert in alerts %}
+                <tr>
+                    <td>{% if alert.status != 'resolved' %}<input form="bulk-alert-form" type="checkbox" name="alert_ids" value="{{ alert.id }}" aria-label="Select alert for {{ alert.student.name }}">{% endif %}</td>
+                    <th scope="row"><a href="{% url 'student_detail' alert.student.id %}">{{ alert.student.name }}</a></th>
+                    <td>{% include 'riskapp/partials/band_badge.html' with band_class=alert.risk_snapshot.band band_label=alert.risk_snapshot.band|title %}</td>
+                    <td>{% for factor in alert.risk_snapshot.contributing_factors.ranked|slice:':3' %}{{ factor.name|title }} ({{ factor.weighted_contribution|floatformat:1 }}){% if not forloop.last %}, {% endif %}{% empty %}No factor details{% endfor %}</td>
+                    <td><time datetime="{{ alert.created_at|date:'c' }}">{{ alert.created_at|date:'M j, Y H:i' }}</time></td>
+                    <td>
+                        {% if alert.status == 'resolved' or alert.status == 'acknowledged' %}
+                            <span class="badge low">{{ alert.status|title }}</span>
+                        {% elif alert.breach_at and alert.breach_at < now %}
+                            <span class="badge high">Overdue · {{ alert.breach_at|timesince:now }}</span>
+                        {% elif alert.breach_at %}
+                            <span class="badge watch">Due in {{ alert.breach_at|timeuntil:now }}</span>
+                        {% else %}
+                            <span class="badge">No deadline</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <button class="button button-secondary" type="button" data-drawer-target="alert-drawer" hx-get="{% url 'mentor_alert_drawer' alert.id %}" hx-target="#alert-drawer-content" hx-trigger="click">Details</button>
+                        {% if alert.status == 'pending' or alert.status == 'escalated' %}<form method="post" action="{% url 'acknowledge_alert' alert.id %}">{% csrf_token %}<button type="submit" data-confirm="Acknowledge this alert?">Acknowledge</button></form>{% endif %}
+                        {% if alert.status != 'resolved' %}<form method="post" action="{% url 'resolve_alert' alert.id %}">{% csrf_token %}<button type="submit" data-confirm="Resolve this alert?">Resolve</button></form>{% endif %}
+                    </td>
+                </tr>
+            {% empty %}<tr><td colspan="7">No alerts match these filters.</td></tr>{% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <div id="alert-card-view" class="alert-card-list" hidden>
+        {% for alert in alerts %}
+        <article class="card alert-inbox-card">
+            <div class="panel-heading"><h3><a href="{% url 'student_detail' alert.student.id %}">{{ alert.student.name }}</a></h3>{% include 'riskapp/partials/band_badge.html' with band_class=alert.risk_snapshot.band band_label=alert.risk_snapshot.band|title %}</div>
+            <p>Status: {{ alert.status|title }}</p>
+            <p>Top factors: {% for factor in alert.risk_snapshot.contributing_factors.ranked|slice:':3' %}{{ factor.name|title }}{% if not forloop.last %}, {% endif %}{% empty %}Not available{% endfor %}</p>
+            <p>{% if alert.breach_at and alert.breach_at < now %}<span class="badge high">Overdue</span>{% elif alert.breach_at %}<span class="badge watch">Due {{ alert.breach_at|timeuntil:now }}</span>{% else %}<span class="badge">No deadline</span>{% endif %}</p>
+            <button class="button button-secondary" type="button" data-drawer-target="alert-drawer" hx-get="{% url 'mentor_alert_drawer' alert.id %}" hx-target="#alert-drawer-content" hx-trigger="click">Open details</button>
+            {% if alert.status == 'pending' or alert.status == 'escalated' %}<form method="post" action="{% url 'acknowledge_alert' alert.id %}">{% csrf_token %}<button type="submit" data-confirm="Acknowledge this alert?">Acknowledge</button></form>{% endif %}
+        </article>
+        {% empty %}{% include 'riskapp/partials/empty_state.html' with empty_id='mentor-inbox-empty' empty_title='No alerts to review' empty_body='Your assigned students are up to date. New support signals will appear here.' %}{% endfor %}
+    </div>
+
+    {% if page_obj.has_other_pages %}
+    <nav class="pagination" aria-label="Alert pages">
+        {% if page_obj.has_previous %}<a href="?q={{ filters.q|urlencode }}&amp;status={{ filters.status|urlencode }}&amp;band={{ filters.band|urlencode }}&amp;sla={{ filters.sla|urlencode }}&amp;false_positive={{ filters.false_positive|urlencode }}&amp;page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+        <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}<a href="?q={{ filters.q|urlencode }}&amp;status={{ filters.status|urlencode }}&amp;band={{ filters.band|urlencode }}&amp;sla={{ filters.sla|urlencode }}&amp;false_positive={{ filters.false_positive|urlencode }}&amp;page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+    </nav>
+    {% endif %}
+</section>
+
+{% include 'riskapp/partials/drawer.html' with drawer_id='alert-drawer' drawer_title='Mentee support details' %}
+{% endblock %}

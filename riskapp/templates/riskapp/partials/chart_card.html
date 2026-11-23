@@ -1,0 +1,21 @@
+{% load ui_copy %}
+{% ui_copy_as as copy %}
+{% with payload_id=chart_id|add:"-payload" %}
+<section class="chart-card" aria-labelledby="{{ chart_id }}-title">
+    <header class="chart-card__header">
+        <h2 id="{{ chart_id }}-title">{{ chart_title }}</h2>
+        <button class="button button-secondary chart-card__table-toggle" type="button" aria-controls="{{ chart_id }}-table" aria-expanded="false">{{ copy.chart.view_as_table }}</button>
+    </header>
+    <div class="chart-card__visual" role="img" aria-label="{{ chart_description }}">
+        <canvas id="{{ chart_id }}" data-chart-source="{{ payload_id }}" aria-hidden="true"></canvas>
+    </div>
+    {{ chart_data|json_script:payload_id }}
+    <div class="chart-card__table" id="{{ chart_id }}-table" hidden>
+        <table>
+            <caption class="sr-only">{{ table_caption|default:copy.chart.table_caption }}</caption>
+            <thead><tr>{% for header in chart_headers %}<th scope="col">{{ header }}</th>{% endfor %}</tr></thead>
+            <tbody>{% for row in chart_rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+        </table>
+    </div>
+</section>
+{% endwith %}

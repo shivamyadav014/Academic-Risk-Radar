@@ -1,0 +1,189 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Administration overview | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<div class="admin-dashboard">
+    <section class="admin-hero" aria-labelledby="admin-title">
+        <div class="admin-hero__copy">
+            <p class="eyebrow">System administration · Institution operations</p>
+            <h1 id="admin-title">Administration overview</h1>
+            <p class="page-description">Monitor account access, data quality, alert handling, and recent system activity across your institution.</p>
+        </div>
+        <div class="admin-hero__actions">
+            <a class="button" href="{% url 'admin_users' %}">{% include 'riskapp/partials/icon.html' with icon_name='users' %}<span>Manage accounts</span></a>
+            <a class="button button-secondary" href="{% url 'admin_notification_templates' %}">{% include 'riskapp/partials/icon.html' with icon_name='mail' %}<span>Notification settings</span></a>
+        </div>
+    </section>
+
+    <nav class="admin-action-grid" aria-label="Administration tools">
+        <a class="admin-action-card" href="{% url 'data_imports' %}">
+            <span class="admin-action-card__icon">{% include 'riskapp/partials/icon.html' with icon_name='upload' %}</span>
+            <span class="admin-action-card__text"><strong>Data imports</strong><small>Review source data and validation</small></span>
+            <span class="admin-action-card__arrow" aria-hidden="true">→</span>
+        </a>
+        <a class="admin-action-card" href="{% url 'admin_users' %}">
+            <span class="admin-action-card__icon">{% include 'riskapp/partials/icon.html' with icon_name='users' %}</span>
+            <span class="admin-action-card__text"><strong>Accounts &amp; access</strong><small>Manage institutional roles</small></span>
+            <span class="admin-action-card__arrow" aria-hidden="true">→</span>
+        </a>
+        <a class="admin-action-card" href="{% url 'model_versions' %}">
+            <span class="admin-action-card__icon">{% include 'riskapp/partials/icon.html' with icon_name='layers' %}</span>
+            <span class="admin-action-card__text"><strong>Risk models</strong><small>Review published model versions</small></span>
+            <span class="admin-action-card__arrow" aria-hidden="true">→</span>
+        </a>
+        <a class="admin-action-card" href="{% url 'audit_log' %}">
+            <span class="admin-action-card__icon">{% include 'riskapp/partials/icon.html' with icon_name='shield' %}</span>
+            <span class="admin-action-card__text"><strong>Audit trail</strong><small>Inspect recorded system actions</small></span>
+            <span class="admin-action-card__arrow" aria-hidden="true">→</span>
+        </a>
+    </nav>
+
+    <section class="admin-metric-grid" aria-label="Institution metrics">
+        <article class="admin-metric-card admin-metric-card--accounts">
+            <span class="admin-metric-card__icon">{% include 'riskapp/partials/icon.html' with icon_name='users' %}</span>
+            <p class="admin-metric-card__label">Accounts</p>
+            <p class="admin-metric-card__value">{{ total_account_count }}</p>
+            <p class="admin-metric-card__note">{{ active_account_count }} active · {{ faculty_count }} faculty · {{ department_count }} departments</p>
+        </article>
+        <article class="admin-metric-card admin-metric-card--students">
+            <span class="admin-metric-card__icon">{% include 'riskapp/partials/icon.html' with icon_name='book' %}</span>
+            <p class="admin-metric-card__label">Students supported</p>
+            <p class="admin-metric-card__value">{{ student_count }}</p>
+            <p class="admin-metric-card__note">Institution-wide student records</p>
+        </article>
+        <article class="admin-metric-card admin-metric-card--alerts">
+            <span class="admin-metric-card__icon">{% include 'riskapp/partials/icon.html' with icon_name='bell' %}</span>
+            <p class="admin-metric-card__label">Alerts recorded</p>
+            <p class="admin-metric-card__value">{{ alert_volume }}</p>
+            <p class="admin-metric-card__note">{{ acknowledged_alert_count }} acknowledged · {{ overdue_alert_count }} overdue</p>
+        </article>
+        <article class="admin-metric-card admin-metric-card--imports">
+            <span class="admin-metric-card__icon">{% include 'riskapp/partials/icon.html' with icon_name='alert' %}</span>
+            <p class="admin-metric-card__label">Failed imports</p>
+            <p class="admin-metric-card__value">{{ failed_import_count }}</p>
+            <p class="admin-metric-card__note">{{ quarantined_count }} quarantined rows recorded</p>
+        </article>
+    </section>
+
+    <section class="admin-insight-grid" aria-label="Operational status">
+        <article class="admin-panel admin-alert-panel">
+            <header class="admin-panel__heading">
+                <div><p class="eyebrow">Service health</p><h2>Alert operations</h2></div>
+                <span class="admin-status-chip{% if overdue_alert_count %} admin-status-chip--attention{% else %} admin-status-chip--good{% endif %}">
+                    {% if overdue_alert_count %}Follow-up needed{% else %}On track{% endif %}
+                </span>
+            </header>
+            <div class="admin-alert-summary">
+                <div><strong>{{ acknowledged_alert_count }}</strong><span>Acknowledged</span></div>
+                <div><strong>{{ overdue_alert_count }}</strong><span>Overdue</span></div>
+                <div><strong>{% if acknowledgement_sla_rate != None %}{{ acknowledgement_sla_rate|floatformat:1 }}%{% else %}—{% endif %}</strong><span>Acknowledgement SLA</span></div>
+            </div>
+            <div class="admin-sla-track" role="img" aria-label="On-time acknowledgement rate: {% if acknowledgement_sla_rate != None %}{{ acknowledgement_sla_rate|floatformat:1 }} percent{% else %}not available{% endif %}">
+                <span style="width:{% if acknowledgement_sla_rate != None %}{{ acknowledgement_sla_rate }}{% else %}0{% endif %}%"></span>
+            </div>
+            <p class="admin-panel__footnote">{% if acknowledgement_sla_rate != None %}Based on alerts with a recorded response deadline.{% else %}On-time performance will appear after alerts with deadlines are reviewed.{% endif %}</p>
+        </article>
+
+        <article class="admin-panel admin-roles-panel">
+            <header class="admin-panel__heading">
+                <div><p class="eyebrow">Access overview</p><h2>Accounts by role</h2></div>
+                <a class="admin-text-link" href="{% url 'admin_users' %}">Manage roles <span aria-hidden="true">→</span></a>
+            </header>
+            <div class="admin-role-list">
+                {% for row in role_account_counts %}
+                {% widthratio row.count total_account_count 100 as role_percent %}
+                <div class="admin-role-row">
+                    <div class="admin-role-row__top"><span>{% if row.role == 'hod' %}Head of Department{% elif row.role == 'dean' %}Dean of Academics{% elif row.role == 'admin' %}System Administrator{% elif row.role == 'mentor' %}Faculty Mentor{% elif row.role == 'instructor' %}Course Instructor{% else %}{{ row.role|title }}{% endif %}</span><strong>{{ row.count }}</strong></div>
+                    <div class="admin-role-track" aria-hidden="true"><span style="width:{{ role_percent }}%"></span></div>
+                </div>
+                {% empty %}<p class="admin-empty">No accounts have been added yet.</p>{% endfor %}
+            </div>
+        </article>
+    </section>
+
+    <section class="admin-activity-grid" aria-label="Recent institution activity">
+        <article class="admin-panel">
+            <header class="admin-panel__heading">
+                <div><p class="eyebrow">Data quality</p><h2>Recent imports</h2></div>
+                <a class="admin-text-link" href="{% url 'data_imports' %}">View all <span aria-hidden="true">→</span></a>
+            </header>
+            <div class="admin-table-wrap">
+                <table class="admin-table">
+                    <thead><tr><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Rows</th><th scope="col">Uploaded</th></tr></thead>
+                    <tbody>
+                    {% for item in recent_imports|slice:':5' %}
+                        <tr>
+                            <td><strong>{{ item.get_source_type_display }}</strong><small>{{ item.filename|default:'Untitled import' }}</small></td>
+                            <td><span class="admin-status-chip admin-status-chip--{{ item.status }}">{{ item.get_status_display }}</span></td>
+                            <td>{{ item.processed_records }}/{{ item.total_records }}</td>
+                            <td><time datetime="{{ item.uploaded_at|date:'c' }}">{{ item.uploaded_at|date:'M j, Y' }}</time></td>
+                        </tr>
+                    {% empty %}<tr><td class="admin-empty" colspan="4">No imports have been recorded yet.</td></tr>{% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </article>
+
+        <article class="admin-panel">
+            <header class="admin-panel__heading">
+                <div><p class="eyebrow">Accountability</p><h2>Recent audit activity</h2></div>
+                <a class="admin-text-link" href="{% url 'audit_log' %}">Open audit trail <span aria-hidden="true">→</span></a>
+            </header>
+            <ol class="admin-audit-list">
+                {% for entry in recent_audit_entries %}
+                <li class="admin-audit-item">
+                    <span class="admin-audit-item__marker" aria-hidden="true">{% include 'riskapp/partials/icon.html' with icon_name='shield' %}</span>
+                    <div><strong>{{ entry.action }}</strong><p>{{ entry.actor }}{% if entry.ip_address %} · {{ entry.ip_address }}{% endif %}</p><time datetime="{{ entry.created_at|date:'c' }}">{{ entry.created_at|date:'M j, Y · g:i A' }}</time></div>
+                </li>
+                {% empty %}<li class="admin-empty">No audit activity has been recorded yet.</li>{% endfor %}
+            </ol>
+        </article>
+    </section>
+
+    <section class="admin-activity-grid admin-governance-grid" aria-label="Model governance and data review">
+        <article class="admin-panel">
+            <header class="admin-panel__heading">
+                <div><p class="eyebrow">Model governance</p><h2>Risk model versions</h2></div>
+                <a class="admin-text-link" href="{% url 'model_versions' %}">Manage models <span aria-hidden="true">→</span></a>
+            </header>
+            <div class="admin-table-wrap">
+                <table class="admin-table">
+                    <thead><tr><th scope="col">Version</th><th scope="col">Effective</th><th scope="col">State</th></tr></thead>
+                    <tbody>
+                    {% for version in versions|slice:':5' %}
+                        <tr>
+                            <td><strong>{{ version.version_name }}</strong><small>Thresholds {{ version.low_threshold|floatformat:0 }} / {{ version.medium_threshold|floatformat:0 }} / {{ version.high_threshold|floatformat:0 }}</small></td>
+                            <td><time datetime="{{ version.effective_from|date:'c' }}">{{ version.effective_from|date:'M j, Y' }}</time></td>
+                            <td><span class="admin-status-chip{% if version.is_active %} admin-status-chip--success{% endif %}">{% if version.is_active %}Active{% else %}Inactive{% endif %}</span></td>
+                        </tr>
+                    {% empty %}<tr><td class="admin-empty" colspan="3">No model versions have been recorded yet.</td></tr>{% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </article>
+
+        <article class="admin-panel">
+            <header class="admin-panel__heading">
+                <div><p class="eyebrow">Import validation</p><h2>Quarantined rows</h2></div>
+                <a class="admin-text-link" href="{% url 'data_imports' %}">Review imports <span aria-hidden="true">→</span></a>
+            </header>
+            <div class="admin-table-wrap">
+                <table class="admin-table">
+                    <thead><tr><th scope="col">Source &amp; file</th><th scope="col">Row</th><th scope="col">Issue</th><th scope="col">Status</th></tr></thead>
+                    <tbody>
+                    {% for item in quarantined|slice:':5' %}
+                        <tr>
+                            <td><strong>{{ item.get_source_type_display }}</strong><small>{{ item.import_log.filename|default:'Import file unavailable' }}</small></td>
+                            <td>{% if item.row_number %}{{ item.row_number }}{% else %}—{% endif %}</td>
+                            <td>{{ item.error_message|truncatechars:72 }}</td>
+                            <td><span class="admin-status-chip{% if item.status == 'pending' %} admin-status-chip--attention{% else %} admin-status-chip--success{% endif %}">{{ item.get_status_display }}</span></td>
+                        </tr>
+                    {% empty %}<tr><td class="admin-empty" colspan="4">No quarantined rows have been recorded.</td></tr>{% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </article>
+    </section>
+</div>
+{% endblock %}

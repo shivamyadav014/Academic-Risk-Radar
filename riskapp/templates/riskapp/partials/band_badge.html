@@ -1,0 +1,4 @@
+<span class="band-badge band-badge--{{ band_class }}" data-band="{{ band_class }}">
+    <span class="band-badge__icon">{% if band_class == 'low' %}{% include 'riskapp/partials/icon.html' with icon_name='check' %}{% elif band_class == 'watch' %}{% include 'riskapp/partials/icon.html' with icon_name='chart' %}{% else %}{% include 'riskapp/partials/icon.html' with icon_name='alert' %}{% endif %}</span>
+    <span class="band-badge__label">{{ band_label }}</span>
+</span>

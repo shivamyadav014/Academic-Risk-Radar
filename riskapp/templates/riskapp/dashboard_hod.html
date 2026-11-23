@@ -1,0 +1,95 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Department overview | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Department workspace · Aggregate oversight</p>
+        <h1>Department overview</h1>
+        <p class="page-description">Department-scoped indicators support timely, human-led follow-up. They are not disciplinary or eligibility decisions.</p>
+    </div>
+    <div class="actions">
+        <a class="button" href="{% url 'analytics' %}">Department reports</a>
+        <a class="button button-secondary" href="{% url 'analytics_export' %}">Export CSV</a>
+    </div>
+</section>
+
+<form class="filter-bar" method="get" action="{% url 'dashboard' %}" aria-label="Filter department overview">
+    <div class="filter-field"><label for="hod-from">From</label><input id="hod-from" type="date" name="from" value="{{ filter_values.from }}"></div>
+    <div class="filter-field"><label for="hod-to">To</label><input id="hod-to" type="date" name="to" value="{{ filter_values.to }}"></div>
+    <div class="filter-field"><label for="hod-course">Course</label><select id="hod-course" name="course"><option value="">All department courses</option>{% for course in courses %}<option value="{{ course }}"{% if filter_values.course == course %} selected{% endif %}>{{ course }}</option>{% endfor %}</select></div>
+    <button class="button" type="submit">Apply filters</button>
+    {% if filter_values.from or filter_values.to or filter_values.course %}<a class="button button-secondary" href="{% url 'dashboard' %}">Clear</a>{% endif %}
+</form>
+
+<section class="insight-grid" aria-label="Department trends and support distribution">
+    <article class="card">
+        {% if trend_has_data %}
+            {% include 'riskapp/partials/chart_card.html' with chart_id='department-trend' chart_title='Academic trend' chart_description='Daily average attendance and assessment percentages in your department.' chart_data=trend_chart_data chart_headers=trend_chart_headers chart_rows=trend_chart_rows %}
+        {% else %}
+            {% include 'riskapp/partials/empty_state.html' with empty_id='department-trend-empty' empty_title='No department trend yet' empty_body='Trend data will appear when academic records are available.' %}
+        {% endif %}
+    </article>
+    <article class="card">
+        {% if band_chart_rows %}
+            {% include 'riskapp/partials/chart_card.html' with chart_id='department-bands' chart_title='Support signal distribution' chart_description='Students grouped by current support band.' chart_data=band_chart_data chart_headers=band_chart_headers chart_rows=band_chart_rows %}
+        {% else %}
+            {% include 'riskapp/partials/empty_state.html' with empty_id='department-bands-empty' empty_title='No support distribution yet' empty_body='Support bands will appear when snapshots are available.' %}
+        {% endif %}
+    </article>
+</section>
+
+<section class="grid dashboard-kpis" aria-label="Department summary">
+    <article class="metric"><h2>Students in scope</h2><strong>{{ visible_student_count }}</strong><span class="metric-unit">students</span><p class="metric-note">Authorized department cohort</p><span class="metric-status metric-status--neutral">{% if visible_student_count %}In scope{% else %}No students{% endif %}</span></article>
+    <article class="metric metric-warning"><h2>Support signals</h2><strong>{{ summary.high_risk_students|add:summary.elevated_students|add:summary.watch_students }}</strong><span class="metric-unit">signals</span><p class="metric-note">Latest available snapshots</p>{% if summary.high_risk_students or summary.elevated_students or summary.watch_students %}<span class="metric-status metric-status--attention">Needs support</span>{% else %}<span class="metric-status metric-status--neutral">No activity</span>{% endif %}</article>
+    <article class="metric metric-danger"><h2>Open alerts</h2><strong>{{ open_alert_count }}</strong><span class="metric-unit">alerts</span><p class="metric-note">Within department scope</p>{% if open_alert_count > 0 %}<span class="metric-status metric-status--critical">Needs support</span>{% else %}<span class="metric-status metric-status--neutral">No open alerts</span>{% endif %}</article>
+    <article class="metric metric-positive"><h2>Recorded interventions</h2><strong>{{ intervention_count }}</strong><span class="metric-unit">interventions</span><p class="metric-note">For students in your scope</p><span class="metric-status{% if not intervention_count %} metric-status--neutral{% endif %}">{% if intervention_count %}Recorded{% else %}No recent updates{% endif %}</span></article>
+</section>
+
+<section class="card">
+    <div class="panel-heading"><div><h2>Course support heatmap</h2><p>Counts by current support band for courses in your department.</p></div></div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th scope="col">Course</th><th scope="col">Low</th><th scope="col">Watch</th><th scope="col">Elevated</th><th scope="col">High</th></tr></thead>
+            <tbody>
+                {% for course in course_heatmap %}
+                <tr><th scope="row">{{ course.course }}</th><td class="heatmap-cell heatmap-cell--low">{{ course.low }}</td><td class="heatmap-cell heatmap-cell--watch">{{ course.watch }}</td><td class="heatmap-cell heatmap-cell--elevated">{{ course.elevated }}</td><td class="heatmap-cell heatmap-cell--high">{{ course.high }}</td></tr>
+                {% empty %}<tr><td colspan="5" class="empty-state">No course-level snapshots are available.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="card">
+    <div class="panel-heading"><div><h2>Mentor response and closure</h2><p>Response times are measured from alert creation to acknowledgement.</p></div></div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th scope="col">Mentor</th><th scope="col">Alerts</th><th scope="col">Acknowledged</th><th scope="col">Open</th><th scope="col">Average response</th></tr></thead>
+            <tbody>
+                {% for mentor in mentor_response_rows %}
+                <tr><th scope="row">{{ mentor.mentor__name }}</th><td>{{ mentor.alert_count }}</td><td>{{ mentor.acknowledged_count }}</td><td>{{ mentor.open_count }}</td><td>{{ mentor.average_response|default:'—' }}</td></tr>
+                {% empty %}<tr><td colspan="5" class="empty-state">No mentor response activity is available.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section class="card">
+    <div class="panel-heading"><div><h2>Intervention effectiveness</h2><p>Follow-ups are compared using snapshots from the same model version.</p></div></div>
+    <p>{{ intervention_outcomes.improved }} of {{ intervention_outcomes.evaluable }} comparable follow-ups moved to a lower support band.</p>
+    {% if intervention_outcomes.average_risk_reduction != None %}<p class="muted">Average score reduction: {{ intervention_outcomes.average_risk_reduction|floatformat:2 }}</p>{% endif %}
+</section>
+
+<section class="card">
+    <div class="panel-heading"><div><h2>Department sections</h2><p>Sections with enrollments in your authorized cohort.</p></div></div>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Course</th><th scope="col">Section</th><th scope="col">Semester</th><th scope="col">Students</th></tr></thead><tbody>{% for section in department_sections %}<tr><td>{{ section.course.code }} · {{ section.course.name }}</td><td>{{ section.name }}</td><td>{{ section.semester }}</td><td>{{ section.student_count }}</td></tr>{% empty %}<tr><td colspan="4" class="empty-state">No department sections are available.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+
+<section class="card">
+    <div class="panel-heading"><div><h2>Department students</h2><p>Read-only role-scoped support records.</p></div><a class="panel-link" href="{% url 'index' %}">Open directory</a></div>
+    <div class="table-wrap"><table><thead><tr><th scope="col">Student</th><th scope="col">Programme</th><th scope="col">Support signal</th></tr></thead><tbody>{% for snapshot in snapshots %}<tr><td><a href="{% url 'student_detail' snapshot.student.id %}">{{ snapshot.student.name }}</a></td><td>{{ snapshot.student.programme|default:'Not specified' }}</td><td>{% include 'riskapp/partials/band_badge.html' with band_class=snapshot.band band_label=snapshot.band|title %}</td></tr>{% empty %}<tr><td colspan="3" class="empty-state">No department snapshots are available.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endblock %}

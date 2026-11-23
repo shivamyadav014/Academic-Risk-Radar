@@ -1,0 +1,39 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Course overview | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div><p class="eyebrow">Teaching workspace · Assigned sections</p><h1>Course and section overview</h1><p class="page-description">Academic trends and student support signals limited to your assigned courses and sections.</p></div>
+    <div class="actions"><a class="button" href="{% url 'index' %}">Assigned students</a><a class="button button-secondary" href="{% url 'analytics' %}">Course analytics</a></div>
+</section>
+<form class="filter-bar" method="get" action="{% url 'dashboard' %}" aria-label="Filter course dashboard">
+    <div class="filter-field"><label for="instructor-from">From</label><input id="instructor-from" type="date" name="from" value="{{ filter_values.from }}"></div>
+    <div class="filter-field"><label for="instructor-to">To</label><input id="instructor-to" type="date" name="to" value="{{ filter_values.to }}"></div>
+    <div class="filter-field"><label for="instructor-course">Assigned course</label><select id="instructor-course" name="course"><option value="">All assigned courses</option>{% for course in courses %}<option value="{{ course }}"{% if filter_values.course == course %} selected{% endif %}>{{ course }}</option>{% endfor %}</select></div>
+    <button class="button" type="submit">Apply filters</button>
+    {% if filter_values.from or filter_values.to or filter_values.course %}<a class="button button-secondary" href="{% url 'dashboard' %}">Clear</a>{% endif %}
+</form>
+<section class="insight-grid" aria-label="Course academic trends">
+    <article class="card"><div class="panel-heading"><div><h2>Attendance and assessment trend</h2><p>Daily averages for your authorized students</p></div></div>
+        {% if trend_has_data %}<div class="chart-legend" aria-hidden="true"><span><i class="legend-dot attendance-dot"></i>Attendance</span><span><i class="legend-dot assessment-dot"></i>Assessments</span></div><svg class="trend-chart" viewBox="0 0 1000 180" role="img" aria-label="Attendance and assessment trend from {{ trend_start }} through {{ trend_end }}."><line x1="0" y1="160" x2="1000" y2="160" class="chart-axis"></line><line x1="0" y1="95" x2="1000" y2="95" class="chart-gridline"></line><line x1="0" y1="30" x2="1000" y2="30" class="chart-gridline"></line>{% if attendance_line %}<polyline points="{{ attendance_line }}" class="chart-line attendance-line"></polyline>{% endif %}{% if assessment_line %}<polyline points="{{ assessment_line }}" class="chart-line assessment-line"></polyline>{% endif %}</svg><div class="chart-endpoints"><span>{{ trend_start }}</span><span>{{ trend_end }}</span></div>{% else %}<p class="empty-state">No trend data is available for this period.</p>{% endif %}
+    </article>
+    <article class="card"><div class="panel-heading"><div><h2>Support signals</h2><p>Latest snapshot per student in your scope</p></div></div>{% for band in risk_distribution %}<div class="distribution-row"><div class="distribution-label"><span>{{ band.band|title }}</span><strong>{{ band.count }}</strong></div><div class="distribution-track"><progress class="distribution-fill {{ band.band }}" value="{{ band.share }}" max="100" aria-label="{{ band.band|title }} support signal share" aria-valuetext="{{ band.count }} students, {{ band.share }} percent"></progress></div></div>{% empty %}<p class="empty-state">No support summaries are available for this period.</p>{% endfor %}<p class="privacy-caption">Signals are prompts for supportive conversations, not grades or eligibility decisions.</p></article>
+</section>
+<section class="grid dashboard-kpis" aria-label="Teaching summary">
+    <article class="metric"><h2>Students in scope</h2><strong>{{ visible_student_count }}</strong><span class="metric-unit">students</span><p class="metric-note">Across your assigned courses</p><span class="metric-status metric-status--neutral">{% if visible_student_count %}In scope{% else %}No students{% endif %}</span></article>
+    <article class="metric metric-warning"><h2>Support signals</h2><strong>{{ summary.high_risk_students|add:summary.elevated_students|add:summary.watch_students }}</strong><span class="metric-unit">signals</span><p class="metric-note">Human review may be useful</p>{% if summary.high_risk_students or summary.elevated_students or summary.watch_students %}<span class="metric-status metric-status--attention">Needs support</span>{% else %}<span class="metric-status metric-status--neutral">No activity</span>{% endif %}</article>
+    <article class="metric metric-danger"><h2>Open alerts</h2><strong>{{ open_alert_count }}</strong><span class="metric-unit">alerts</span><p class="metric-note">In your authorized scope</p>{% if open_alert_count > 0 %}<span class="metric-status metric-status--critical">Needs support</span>{% else %}<span class="metric-status metric-status--neutral">No open alerts</span>{% endif %}</article>
+    <article class="metric metric-positive"><h2>Overdue follow-ups</h2><strong>{{ overdue_follow_up_count }}</strong><span class="metric-unit">follow-ups</span><p class="metric-note">Tracked interventions past due</p>{% if overdue_follow_up_count > 0 %}<span class="metric-status metric-status--critical">Needs support</span>{% else %}<span class="metric-status metric-status--neutral">None overdue</span>{% endif %}</article>
+</section>
+<section class="card">
+    <div class="panel-heading"><div><h2>My teaching sections</h2><p>Sections assigned to your account</p></div></div>
+    <div class="table-wrap"><table><thead><tr><th>Course</th><th>Section</th><th>Semester</th><th>Enrolled</th></tr></thead><tbody>
+        {% for section in teaching_sections %}<tr><td>{{ section.course.code }} · {{ section.course.name }}</td><td>{{ section.name }}</td><td>{{ section.semester }}</td><td>{{ section.student_count }}</td></tr>{% empty %}<tr><td colspan="4" class="empty-state">No assigned sections with enrollments are available.</td></tr>{% endfor %}
+    </tbody></table></div>
+</section>
+<section class="dashboard-grid">
+    <article class="card"><div class="panel-heading"><div><h2>Students requiring review</h2><p>Authorized students with the latest available snapshot</p></div></div><div class="table-wrap"><table><thead><tr><th>Student</th><th>Score</th><th>Signal</th><th>Model</th></tr></thead><tbody>{% for snapshot in snapshots %}<tr><td><a class="student-name" href="{% url 'student_detail' snapshot.student.id %}">{{ snapshot.student.name }}</a></td><td>{{ snapshot.score|floatformat:1 }}</td><td><span class="badge {{ snapshot.band }}">{{ snapshot.band|title }}</span></td><td>{{ snapshot.model_version.version_name }}</td></tr>{% empty %}<tr><td colspan="4" class="empty-state">No assessed students in this period.</td></tr>{% endfor %}</tbody></table></div></article>
+    <article class="card"><div class="panel-heading"><div><h2>Recent alerts</h2><p>Support alerts in your section scope</p></div></div><div class="table-wrap"><table><thead><tr><th>Student</th><th>Status</th></tr></thead><tbody>{% for alert in alerts %}<tr><td><a href="{% url 'student_detail' alert.student.id %}">{{ alert.student.name }}</a></td><td><span class="badge">{{ alert.status|title }}</span></td></tr>{% empty %}<tr><td colspan="2" class="empty-state">No alerts in this period.</td></tr>{% endfor %}</tbody></table></div></article>
+</section>
+{% endblock %}

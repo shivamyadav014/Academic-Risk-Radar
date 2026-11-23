@@ -1,0 +1,129 @@
+openapi: 3.1.0
+info:
+  title: Academic Risk Radar API
+  version: 1.0.0
+  description: |
+    Session-authenticated API for institution-scoped student support. All
+    collection responses are paginated. Students may only read their own
+    risk profile; administrators receive aggregates and cannot read raw marks.
+    Administrator sessions also require a verified TOTP factor.
+servers:
+  - url: /
+security:
+  - sessionCookie: []
+paths:
+  /healthz/:
+    get:
+      summary: Liveness probe
+      security: []
+      responses:
+        "200": { description: Application process is responding }
+  /readyz/:
+    get:
+      summary: Dependency readiness probe
+      security: []
+      responses:
+        "200": { description: Database and configured cache are ready }
+        "503": { description: A required database or configured cache dependency is unavailable }
+  /api/v1/students/{student_id}/risk/:
+    get:
+      summary: Read an authorized student's current risk assessment
+      parameters:
+        - in: path
+          name: student_id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Risk band, score, ranked factors, and recommended actions
+        "401":
+          description: Authentication required
+        "403":
+          description: Student is outside the caller's role scope
+        "409":
+          description: No source data is available to score this student
+  /api/v1/alerts/:
+    get:
+      summary: List alerts in the caller's role scope
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: page_size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200": { description: Paginated alert list }
+        "401": { description: Authentication required }
+        "400": { description: Invalid pagination }
+  /api/v1/alerts/{alert_id}/acknowledge/:
+    post:
+      summary: Acknowledge an alert assigned to the signed-in mentor
+      parameters:
+        - in: path
+          name: alert_id
+          required: true
+          schema: { type: integer }
+      responses:
+        "200": { description: Alert acknowledgement state }
+        "401": { description: Authentication required }
+        "403": { description: The caller is not the assigned mentor }
+        "404": { description: Alert does not exist }
+  /api/v1/interventions/:
+    get:
+      summary: List visible intervention records
+      responses:
+        "200": { description: Paginated intervention list }
+        "401": { description: Authentication required }
+    post:
+      summary: Create an intervention for an assigned mentee
+      description: Mentor-only; request body is validated by the endpoint.
+      responses:
+        "201": { description: Intervention created }
+        "401": { description: Authentication required }
+        "400": { description: Invalid request body or fields }
+        "403": { description: Caller is not the assigned mentor }
+  /api/v1/analytics/risk-distribution/:
+    get:
+      summary: Read paginated role-scoped risk distribution
+      responses:
+        "200": { description: Aggregate risk distribution and pagination metadata }
+        "401": { description: Authentication required }
+        "403": { description: Students cannot access cohort analytics }
+  /api/v1/analytics/trends/:
+    get:
+      summary: Read paginated role-scoped historical risk-band counts
+      parameters:
+        - in: query
+          name: from
+          schema: { type: string, format: date }
+          description: Inclusive start date; defaults to 29 days before today.
+        - in: query
+          name: to
+          schema: { type: string, format: date }
+          description: Inclusive end date; defaults to today. Ranges are limited to 90 days.
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+        - in: query
+          name: page_size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200": { description: Paginated daily counts by risk band }
+        "400": { description: Invalid date range or pagination }
+        "401": { description: Authentication required }
+        "403": { description: Students cannot access cohort analytics }
+  /api/v1/admin/model-versions/:
+    get:
+      summary: List institution model versions
+      description: Administrator-only; does not return individual student scores.
+      responses:
+        "200": { description: Paginated model-version list }
+        "401": { description: Authentication required }
+        "403": { description: Administrator role required }
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: sessionid

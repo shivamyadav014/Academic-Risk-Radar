@@ -1,0 +1,94 @@
+{% extends 'riskapp/base.html' %}
+{% load static %}
+
+{% block title %}Sign in | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<div class="login-shell">
+    <section class="login-intro">
+        <div class="login-photo-carousel" role="region" aria-label="Lovely Professional University highlights" aria-roledescription="carousel" data-photo-carousel>
+            <div class="login-photo-track" data-photo-track>
+                <figure class="login-photo-slide" role="group" aria-roledescription="slide" aria-label="1 of 2" aria-hidden="false">
+                    <img src="{% static 'riskapp/images/lpu-ranking-2027.jpg' %}" alt="Lovely Professional University research and ranking highlights">
+                </figure>
+                <figure class="login-photo-slide" role="group" aria-roledescription="slide" aria-label="2 of 2" aria-hidden="true">
+                    <img src="{% static 'riskapp/images/lpu-campus-2026.jpg' %}" alt="Lovely Professional University sustainability and campus highlights">
+                </figure>
+            </div>
+            <div class="login-photo-controls" aria-label="Photo slideshow controls">
+                <button class="login-photo-arrow" type="button" aria-label="Show previous photo" data-photo-previous>
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6"></path></svg>
+                </button>
+                <div class="login-photo-pagination" aria-label="Choose a photo">
+                    <button class="login-photo-dot" type="button" aria-label="Show photo 1 of 2" aria-current="true" data-photo-index="0"></button>
+                    <button class="login-photo-dot" type="button" aria-label="Show photo 2 of 2" aria-current="false" data-photo-index="1"></button>
+                </div>
+                <button class="login-photo-arrow" type="button" aria-label="Show next photo" data-photo-next>
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"></path></svg>
+                </button>
+            </div>
+        </div>
+    </section>
+    <section class="login-panel">
+        <a class="login-brand" href="{% url 'login' %}">
+            <img class="brand-logo" src="{% static 'riskapp/images/lpu-logo.png' %}" alt="Lovely Professional University logo">
+            <span class="login-brand-copy">
+                <strong><span>Academic</span> <span class="login-brand-accent">Risk Radar</span></strong>
+                <small>STUDENT SUCCESS WORKSPACE</small>
+            </span>
+        </a>
+        <div class="login-form-card">
+            <div class="login-form">
+                <p class="login-form__eyebrow">SECURE ACCOUNT ACCESS</p>
+                {% if form.non_field_errors %}
+                <ul class="errorlist">{% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}</ul>
+                {% elif form.errors %}
+                <ul class="errorlist"><li>Your username or password did not match. Please try again.</li></ul>
+                {% endif %}
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="login-role-row">
+                        <h2>Log in</h2>
+                        <div class="login-role-field">
+                            <label for="{{ form.role.id_for_label }}">Account type</label>
+                            {{ form.role }}
+                            {{ form.role.errors }}
+                        </div>
+                    </div>
+                    <p class="login-form-intro">Use your institution account to continue to your workspace.</p>
+                    <label for="{{ form.username.id_for_label }}">Username</label>
+                    <div class="login-input-shell login-input-shell--username">
+                        {{ form.username }}
+                        <svg class="login-input-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <circle cx="12" cy="8" r="4"></circle>
+                            <path d="M4.5 21a7.5 7.5 0 0 1 15 0"></path>
+                        </svg>
+                    </div>
+                    <label for="{{ form.password.id_for_label }}">Password</label>
+                    <div class="login-input-shell login-input-shell--password">
+                        {{ form.password }}
+                        <button class="password-visibility-toggle" type="button" aria-label="Show password" aria-pressed="false" data-password-toggle>
+                            <svg data-password-hidden viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <path d="M3 3l18 18"></path>
+                                <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"></path>
+                                <path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c5.5 0 9 7 9 7a15.7 15.7 0 0 1-3.1 3.9"></path>
+                                <path d="M6.2 6.2C3.9 7.7 3 12 3 12s3.5 7 9 7c1 0 2-.2 2.8-.6"></path>
+                            </svg>
+                            <svg data-password-visible hidden viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <path d="M3 12s3.5-7 9-7 9 7 9 7-3.5 7-9 7-9-7-9-7z"></path>
+                                <circle cx="12" cy="12" r="3"></circle>
+                            </svg>
+                        </button>
+                    </div>
+                    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+                    <button type="submit">Continue to workspace <span aria-hidden="true">&rarr;</span></button>
+                </form>
+                {% if oidc_login_enabled %}
+                <p class="login-help"><a href="{% url 'oidc_login' %}">Sign in with your institution account</a></p>
+                {% endif %}
+                <div class="login-help"><span class="login-help__label">Need access?</span> Contact your institution administrator.</div>
+            </div>
+        </div>
+    </section>
+</div>
+{% endblock %}

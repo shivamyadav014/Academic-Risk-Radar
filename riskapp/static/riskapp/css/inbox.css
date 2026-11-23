@@ -1,0 +1,218 @@
+.inbox-heading {
+    align-items: center;
+    gap: 16px;
+}
+
+.inbox-action {
+    min-width: 44px;
+    min-height: 44px;
+}
+
+.inbox-categories {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+}
+
+.inbox-category {
+    display: inline-flex;
+    min-height: 44px;
+    flex: 0 0 auto;
+    align-items: center;
+    padding: 8px 14px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: var(--color-surface);
+    color: var(--color-text-muted);
+    text-decoration: none;
+    font-size: 14px;
+}
+
+.inbox-category.is-active {
+    border-color: var(--color-primary);
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+}
+
+.inbox-search {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.inbox-search input {
+    min-width: 0;
+    flex: 1;
+    min-height: 44px;
+    background: var(--color-surface-raised);
+}
+
+.inbox-layout {
+    display: grid;
+    grid-template-columns: minmax(280px, 5fr) minmax(0, 7fr);
+    min-height: 420px;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    background: var(--color-surface);
+}
+
+.inbox-list-pane {
+    max-height: min(68vh, 760px);
+    overflow-y: auto;
+    border-right: 1px solid var(--color-border);
+}
+
+.inbox-row {
+    display: grid;
+    min-height: 88px;
+    gap: 4px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-surface);
+    color: var(--color-text);
+    text-decoration: none;
+}
+
+.inbox-row:hover,
+.inbox-row:focus-visible {
+    background: var(--color-surface-raised);
+}
+
+.inbox-row:focus-visible,
+.inbox-category:focus-visible,
+.inbox-back:focus-visible,
+.inbox-action:focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 2px;
+}
+
+.inbox-row.is-unread .inbox-row__sender,
+.inbox-row.is-unread .inbox-row__subject {
+    font-weight: 750;
+}
+
+.inbox-row__heading {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--color-text-muted);
+    font-size: 12px;
+}
+
+.inbox-row__subject {
+    overflow: hidden;
+    color: var(--color-text);
+    font-size: 14px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.inbox-row__preview,
+.inbox-row__meta {
+    overflow: hidden;
+    color: var(--color-text-muted);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.inbox-detail-pane {
+    min-width: 0;
+    padding: 22px;
+    background: var(--color-surface);
+    color: var(--color-text);
+}
+
+.inbox-detail-pane h2 {
+    margin: 4px 0 8px;
+    color: var(--color-text);
+}
+
+.inbox-detail__sender,
+.inbox-detail__date,
+.inbox-detail-placeholder {
+    color: var(--color-text-muted);
+    font-size: 14px;
+}
+
+.inbox-detail__body {
+    margin-top: 20px;
+    overflow-wrap: anywhere;
+    color: var(--color-text);
+}
+
+.inbox-detail__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 24px;
+}
+
+.inbox-back {
+    display: none;
+    min-height: 44px;
+    align-items: center;
+    margin: -8px 0 16px;
+    color: var(--color-text);
+}
+
+.inbox-empty {
+    margin: 0;
+    padding: 24px;
+    color: var(--color-text-muted);
+    font-size: 15px;
+}
+
+.inbox-mandatory {
+    margin-top: 20px;
+    color: var(--color-text-muted);
+    font-size: 13px;
+}
+
+.inbox-layout:not(.has-selection) .inbox-detail-placeholder {
+    margin: 0;
+}
+
+@media (max-width: 760px) {
+    .inbox-layout {
+        display: block;
+        min-height: 0;
+    }
+
+    .inbox-list-pane {
+        max-height: 65vh;
+        border-right: 0;
+    }
+
+    .inbox-detail-pane {
+        display: none;
+        min-height: 55vh;
+        padding: 18px;
+    }
+
+    .inbox-layout.has-selection .inbox-list-pane {
+        display: none;
+    }
+
+    .inbox-layout.has-selection .inbox-detail-pane {
+        display: block;
+    }
+
+    .inbox-back {
+        display: flex;
+    }
+
+    .inbox-heading {
+        align-items: flex-start;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .inbox-row,
+    .inbox-category {
+        scroll-behavior: auto;
+    }
+}

@@ -1,0 +1,62 @@
+<section class="mentor-alert-summary" aria-labelledby="mentor-alert-student">
+    <h3 id="mentor-alert-student"><a href="{% url 'student_detail' student.id %}">{{ student.name }}</a></h3>
+    <p>{{ student.programme|default:'Programme not specified' }} · {{ student.department|default:'Department not specified' }}</p>
+    <p>
+        {% include 'riskapp/partials/band_badge.html' with band_class=snapshot.band band_label=snapshot.band|title %}
+        <span class="muted">Updated {{ snapshot.computed_at|date:'M j, Y H:i' }}</span>
+    </p>
+    <p class="muted">Acknowledgement deadline: {{ alert.breach_at|default:'Not set' }}</p>
+</section>
+
+<section aria-labelledby="mentor-alert-factors">
+    <h3 id="mentor-alert-factors">Leading factors</h3>
+    {% for factor in snapshot.contributing_factors.ranked|slice:':3' %}
+    <article class="mentor-drawer-factor">
+        <h4>{{ factor.name|title }} · {{ factor.weighted_contribution|floatformat:1 }} points</h4>
+        <p>{{ factor.observed_value|floatformat:1 }}% observed from {{ factor.source_record_count }} records.</p>
+        {% for evidence in source_evidence %}
+            {% if evidence.name|lower == factor.name|cut:'_'|title|lower %}
+            <a href="{% url 'student_detail' student.id %}#source-evidence-{{ evidence.name|slugify }}">Review {{ factor.name|title }} source records</a>
+            {% endif %}
+        {% endfor %}
+    </article>
+    {% empty %}<p class="empty-state">No contributing factors are available for this alert.</p>{% endfor %}
+</section>
+
+<section aria-labelledby="mentor-alert-signals">
+    <h3 id="mentor-alert-signals">Recent signals and personal baseline</h3>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th scope="col">Week</th><th scope="col">Signal</th><th scope="col">Observed</th><th scope="col">Baseline</th><th scope="col">Change</th></tr></thead>
+            <tbody>
+                {% for signal in weekly_signals %}
+                <tr><td>{{ signal.week_start }}</td><th scope="row">{{ signal.get_source_display }}</th><td>{{ signal.value|floatformat:1 }}</td><td>{{ signal.baseline|floatformat:1|default:'—' }}</td><td>{% if signal.sudden_drop %}Sudden drop{% elif signal.previous_value != None %}{{ signal.value|floatformat:1 }} vs {{ signal.previous_value|floatformat:1 }} prior{% else %}Not available{% endif %}</td></tr>
+                {% empty %}<tr><td colspan="5" class="empty-state">No weekly signal history is available yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section aria-labelledby="mentor-alert-timeline">
+    <h3 id="mentor-alert-timeline">Support timeline</h3>
+    <ol class="support-timeline">
+        {% for intervention in interventions %}
+        <li><time datetime="{{ intervention.created_at|date:'c' }}">{{ intervention.created_at|date:'M j, Y' }}</time> · {{ intervention.action_type|title }} — {{ intervention.summary }}{% if intervention.outcome %}<p class="muted">{{ intervention.outcome }}</p>{% endif %}</li>
+        {% empty %}<li class="empty-state">No support actions have been recorded yet.</li>{% endfor %}
+    </ol>
+</section>
+
+<section aria-labelledby="mentor-alert-log-intervention">
+    <h3 id="mentor-alert-log-intervention">Log an intervention</h3>
+    <form method="post" action="{% url 'record_intervention' student.id %}" hx-post="{% url 'record_intervention' student.id %}" hx-target="#alert-drawer-content" hx-swap="innerHTML">
+        {% csrf_token %}
+        <input type="hidden" name="alert_id" value="{{ alert.id }}">
+        <input type="hidden" name="action_type" value="mentoring">
+        <label for="intervention-summary-{{ alert.id }}">Support action and next step</label>
+        <textarea id="intervention-summary-{{ alert.id }}" name="summary" rows="3" required></textarea>
+        <label for="intervention-due-{{ alert.id }}">Follow-up due (optional)</label>
+        <input id="intervention-due-{{ alert.id }}" type="datetime-local" name="follow_up_due_at">
+        <button class="button" type="submit">Save intervention</button>
+    </form>
+</section>

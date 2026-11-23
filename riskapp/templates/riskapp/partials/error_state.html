@@ -1,0 +1,8 @@
+{% load ui_copy %}
+{% ui_copy_as as copy %}
+<section class="error-state" role="alert" aria-labelledby="{{ error_id }}-title">
+    <span class="error-state__icon" aria-hidden="true">!</span>
+    <h2 id="{{ error_id }}-title">{{ error_title|default:copy.error.title }}</h2>
+    <p>{{ error_body|default:copy.error.body }}</p>
+    {% if retry_url %}<a class="button button-secondary" href="{{ retry_url }}">{{ retry_label }}</a>{% endif %}
+</section>

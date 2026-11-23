@@ -1,0 +1,102 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Analytics | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Student success · Insights</p>
+        <h1>{% if user_role == 'instructor' %}Course analytics{% elif user_role == 'mentor' %}Mentoring outcomes{% elif user_role == 'hod' %}Department analytics{% elif user_role == 'dean' %}Institution analytics{% else %}Academic support analytics{% endif %}</h1>
+        <p class="page-description">{% if user_role == 'dean' %}Institution-level aggregates for academic planning. Individual student records are not listed in this report.{% elif user_role == 'hod' %}Department-scoped trends, course comparisons, and intervention outcomes.{% elif user_role == 'instructor' %}Academic trends and course comparisons for students in your assigned sections.{% elif user_role == 'mentor' %}Mentee-scoped support signals, response times, and intervention follow-up outcomes.{% else %}Data is scoped to your institutional role. These indicators guide supportive conversations, not disciplinary or eligibility decisions.{% endif %}</p>
+    </div>
+    {% if user_role != 'student' %}
+    <div class="actions">
+        <a class="button button-secondary" href="{% url 'analytics_export' %}?band={{ report_filters.band|urlencode }}&department={{ report_filters.department|urlencode }}&programme={{ report_filters.programme|urlencode }}&course={{ report_filters.course|urlencode }}&semester={{ report_filters.semester|urlencode }}&from={{ report_filters.from|urlencode }}&to={{ report_filters.to|urlencode }}">Export CSV</a>
+        <a class="button" href="{% url 'analytics_export_pdf' %}?band={{ report_filters.band|urlencode }}&department={{ report_filters.department|urlencode }}&programme={{ report_filters.programme|urlencode }}&course={{ report_filters.course|urlencode }}&semester={{ report_filters.semester|urlencode }}&from={{ report_filters.from|urlencode }}&to={{ report_filters.to|urlencode }}">Export PDF</a>
+    </div>
+    {% endif %}
+</section>
+<div class="card">
+    <h2>Filter this report</h2>
+    <form method="get" class="grid">
+        <label>Support band
+            <select name="band">
+                <option value="">All bands</option>
+                <option value="low" {% if report_filters.band == 'low' %}selected{% endif %}>Low</option>
+                <option value="watch" {% if report_filters.band == 'watch' %}selected{% endif %}>Watch</option>
+                <option value="elevated" {% if report_filters.band == 'elevated' %}selected{% endif %}>Elevated</option>
+                <option value="high" {% if report_filters.band == 'high' %}selected{% endif %}>High</option>
+            </select>
+        </label>
+        <label>Department<select name="department"><option value="">All departments</option>{% for value in departments %}{% if value %}<option value="{{ value }}" {% if report_filters.department == value %}selected{% endif %}>{{ value }}</option>{% endif %}{% endfor %}</select></label>
+        <label>Programme<select name="programme"><option value="">All programmes</option>{% for value in programmes %}{% if value %}<option value="{{ value }}" {% if report_filters.programme == value %}selected{% endif %}>{{ value }}</option>{% endif %}{% endfor %}</select></label>
+        <label>Course<select name="course"><option value="">All courses</option>{% for value in courses %}{% if value %}<option value="{{ value }}" {% if report_filters.course == value %}selected{% endif %}>{{ value }}</option>{% endif %}{% endfor %}</select></label>
+        <label>Semester<select name="semester"><option value="">All semesters</option>{% for value in semesters %}{% if value %}<option value="{{ value }}" {% if report_filters.semester == value %}selected{% endif %}>{{ value }}</option>{% endif %}{% endfor %}</select></label>
+        <label>From<input type="date" name="from" value="{{ report_filters.from }}"></label>
+        <label>To<input type="date" name="to" value="{{ report_filters.to }}"></label>
+        <div class="actions"><button type="submit">Apply filters</button><a href="{% url 'analytics' %}">Clear</a></div>
+    </form>
+</div>
+<div class="grid dashboard-kpis" aria-label="Analytics summary">
+    <div class="metric"><h3>Average support score</h3><strong>{{ average_score|floatformat:2 }}</strong><span class="metric-unit">score</span></div>
+    <div class="metric"><h3>Mentor acknowledgement SLA</h3><strong>{{ acknowledgement_rate }}%</strong></div>
+    <div class="metric"><h3>Alert closure rate</h3><strong>{{ closure_rate }}%</strong></div>
+    <div class="metric"><h3>Interventions</h3><strong>{{ intervention_count }}</strong><span class="metric-unit">records</span></div>
+    <div class="metric"><h3>Possible false positives</h3><strong>{{ false_positive_queue }}</strong><span class="metric-unit">items</span></div>
+</div>
+<div class="card">
+    <h2>Mentoring outcome follow-up</h2>
+    <p>{{ outcome_metrics.improved }} of {{ outcome_metrics.evaluable }} comparable, followed-up interventions moved to a lower support band using the same model version.</p>
+    {% if outcome_metrics.average_risk_reduction %}<p>Average score reduction: {{ outcome_metrics.average_risk_reduction|floatformat:2 }}</p>{% endif %}
+</div>
+<div class="card">
+    <h2>Current support signal distribution</h2>
+    {% for item in band_breakdown %}
+        <div class="risk-factor"><span>{{ item.band|title }} ({{ item.count }})</span><strong>{{ item.percentage }}%</strong></div>
+        <progress class="bar {{ item.band }}" value="{{ item.percentage }}" max="100" aria-label="{{ item.band|title }} support signals"></progress>
+    {% empty %}<p>No current support summaries are available.</p>{% endfor %}
+</div>
+<div class="card">
+    <h2>Support score trend</h2>
+    {% if trend_has_data %}
+    <svg class="trend-chart" viewBox="0 0 1000 180" role="img" aria-label="Average support score trend for the selected student cohort and date filters.">
+        <line x1="0" y1="160" x2="1000" y2="160" class="chart-axis"></line>
+        <line x1="0" y1="95" x2="1000" y2="95" class="chart-gridline"></line>
+        <line x1="0" y1="30" x2="1000" y2="30" class="chart-gridline"></line>
+        <polyline points="{{ trend_line }}" class="chart-line assessment-line"></polyline>
+    </svg>
+    {% else %}
+    <p class="empty-state" role="status">No support-score trend data is available for this period.</p>
+    {% endif %}
+    <div class="table-wrap">
+        <table><thead><tr><th>Date</th><th>Band</th><th>Snapshots</th><th>Average score</th></tr></thead>
+            <tbody>{% for row in trend_over_time %}<tr><td>{{ row.day }}</td><td>{{ row.band|title }}</td><td>{{ row.count }}</td><td>{{ row.average_score|floatformat:2 }}</td></tr>{% empty %}<tr><td colspan="4">No recent trend data.</td></tr>{% endfor %}</tbody>
+        </table>
+    </div>
+    {% if average_response_time %}<p>Average mentor response: {{ average_response_time }}</p>{% endif %}
+</div>
+<div class="grid">
+    <div class="card"><h2>By course</h2><div class="table-wrap"><table><thead><tr><th>Course</th><th>Band</th><th>Students</th></tr></thead><tbody>
+        {% for row in course_distribution %}<tr><td>{{ row.student__enrolments__course__code|default:'Unassigned' }}</td><td>{{ row.band|title }}</td><td>{{ row.count }}</td></tr>{% empty %}<tr><td colspan="3">No course data.</td></tr>{% endfor %}
+    </tbody></table></div></div>
+    <div class="card"><h2>By programme</h2><div class="table-wrap"><table><thead><tr><th>Programme</th><th>Band</th><th>Students</th></tr></thead><tbody>
+        {% for row in programme_distribution %}<tr><td>{{ row.student__programme|default:'Unspecified' }}</td><td>{{ row.band|title }}</td><td>{{ row.count }}</td></tr>{% empty %}<tr><td colspan="3">No programme data.</td></tr>{% endfor %}
+    </tbody></table></div></div>
+    <div class="card"><h2>By department</h2><div class="table-wrap"><table><thead><tr><th>Department</th><th>Band</th><th>Students</th></tr></thead><tbody>
+        {% for row in department_distribution %}<tr><td>{{ row.student__department|default:'Unspecified' }}</td><td>{{ row.band|title }}</td><td>{{ row.count }}</td></tr>{% empty %}<tr><td colspan="3">No department data.</td></tr>{% endfor %}
+    </tbody></table></div></div>
+    <div class="card"><h2>By semester</h2><div class="table-wrap"><table><thead><tr><th>Semester</th><th>Band</th><th>Students</th></tr></thead><tbody>
+        {% for row in semester_distribution %}<tr><td>{{ row.student__enrolments__semester|default:'Unspecified' }}</td><td>{{ row.band|title }}</td><td>{{ row.count }}</td></tr>{% empty %}<tr><td colspan="3">No semester data.</td></tr>{% endfor %}
+    </tbody></table></div></div>
+</div>
+{% if show_students %}
+<div class="card">
+    <h2>Visible students</h2>
+    <div class="table-wrap">
+        <table><thead><tr><th>Student</th><th>Programme</th><th>Mentor</th></tr></thead>
+            <tbody>{% for student in students %}<tr><td><a href="{% url 'student_detail' student.id %}">{{ student.name }}</a></td><td>{{ student.programme }}</td><td>{{ student.mentor.name|default:'Unassigned' }}</td></tr>{% empty %}<tr><td colspan="3">No students in your scope.</td></tr>{% endfor %}</tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

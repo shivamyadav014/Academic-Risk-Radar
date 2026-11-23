@@ -1,0 +1,6 @@
+<article class="kpi-card{% if modifier %} kpi-card--{{ modifier }}{% endif %}">
+    {% if icon %}<span class="kpi-card__icon">{% include 'riskapp/partials/icon.html' with icon_name=icon %}</span>{% endif %}
+    <p class="kpi-card__label">{{ label }}</p>
+    <p class="kpi-card__value">{{ value }}</p>
+    {% if note %}<p class="kpi-card__note">{{ note }}</p>{% endif %}
+</article>

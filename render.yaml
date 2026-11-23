@@ -1,0 +1,30 @@
+databases:
+  - name: academic-risk-radar-db
+    databaseName: academic_risk_radar
+    user: academic_risk_radar
+    plan: basic-256mb
+    region: singapore
+
+services:
+  - type: web
+    name: academic-risk-radar
+    runtime: python
+    plan: starter
+    region: singapore
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    preDeployCommand: python manage.py migrate --noinput
+    startCommand: gunicorn academic_risk_radar.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --access-logfile - --error-logfile -
+    healthCheckPath: /readyz/
+    envVars:
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: MFA_ENCRYPTION_KEY
+        sync: false
+      - key: DJANGO_ALLOWED_HOSTS
+        value: academic-risk-radar.onrender.com
+      - key: DATABASE_URL
+        fromDatabase:
+          name: academic-risk-radar-db
+          property: connectionString

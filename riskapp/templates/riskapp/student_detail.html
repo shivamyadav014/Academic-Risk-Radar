@@ -1,0 +1,292 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}{{ student.name }} | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Student success · Individual support</p>
+        <h1>{{ student.name }}</h1>
+        <p class="page-description">{{ student.programme|default:"Programme not specified" }} · Mentor: {{ student.mentor.name|default:'Unassigned' }}</p>
+    </div>
+    <a class="button button-secondary" href="{% url 'index' %}">&larr; Back to students</a>
+</section>
+<div class="alert-box student-detail-notice">This is an early-support view. Risk information is not a disciplinary record or eligibility decision.</div>
+
+{% if user_role == 'mentor' %}
+<section class="mentor-chart-grid" aria-label="Mentee academic performance trends">
+    {% if mentor_charts.has_attendance %}{% include 'riskapp/partials/chart_card.html' with chart_id='mentee-attendance-trend' chart_title='Attendance trend' chart_description='This mentee’s monthly attendance and assessment percentages.' chart_data=mentor_charts.attendance chart_headers=mentor_chart_headers.attendance chart_rows=mentor_charts.attendance_rows table_caption='Mentee attendance and assessment trend' %}{% endif %}
+    {% if mentor_charts.has_assessments %}{% include 'riskapp/partials/chart_card.html' with chart_id='mentee-subject-marks' chart_title='Assessment marks by course' chart_description='Average internal assessment percentage for each course.' chart_data=mentor_charts.assessments chart_headers=mentor_chart_headers.assessments chart_rows=mentor_charts.assessment_rows table_caption='Mentee average internal marks by course' %}{% endif %}
+    {% if mentor_charts.has_assignments %}{% include 'riskapp/partials/chart_card.html' with chart_id='mentee-assignment-trend' chart_title='Assignment submissions' chart_description='Assignments submitted and not submitted by month.' chart_data=mentor_charts.assignments chart_headers=mentor_chart_headers.assignments chart_rows=mentor_charts.assignment_rows table_caption='Mentee assignment submission trend' %}{% endif %}
+    {% if mentor_charts.has_lms %}{% include 'riskapp/partials/chart_card.html' with chart_id='mentee-lms-trend' chart_title='LMS activity' chart_description='Logins and resource views by month.' chart_data=mentor_charts.lms chart_headers=mentor_chart_headers.lms chart_rows=mentor_charts.lms_rows table_caption='Mentee LMS activity trend' %}{% endif %}
+</section>
+{% endif %}
+
+<div class="card">
+    <h2>Latest risk assessment</h2>
+    {% if snapshot %}
+        <p><strong>Support signal:</strong> {% include 'riskapp/partials/band_badge.html' with band_class=snapshot.band band_label=snapshot.band|title %}
+            <span class="muted">Computed {{ snapshot.computed_at }}</span></p>
+        <h3>Ranked contributing factors</h3>
+        {% if snapshot.contributing_factors.ranked %}
+            <div class="factor-list">
+                {% for factor in snapshot.contributing_factors.ranked %}
+                <div class="risk-factor">
+                    <span>{{ factor.name|title }}: {{ factor.observed_value }}% <span class="muted">({{ factor.source_record_count }} source records)</span></span>
+                    <strong>{{ factor.weighted_contribution }} risk points</strong>
+                </div>
+                {% endfor %}
+                {% if source_evidence %}
+                    <h3>Source-record evidence</h3>
+                    {% for factor in source_evidence %}
+                        <h4 id="source-evidence-{{ factor.name|slugify }}">{{ factor.name }} <span class="muted">({{ factor.source_model }} · {{ factor.source_field }})</span></h4>
+                        <p class="muted">{{ factor.scope }} {{ factor.source_record_count }} records contributed to this indicator.</p>
+                        {% if factor.records %}
+                            <ul>
+                                {% for record in factor.records %}
+                                    <li>{{ record.course }} · {{ record.date|default:'Undated' }} · {{ record.summary }}</li>
+                                {% endfor %}
+                            </ul>
+                            {% if factor.source_record_count > 5 %}<p class="muted">Showing 5 of {{ factor.source_record_count }} source records.</p>{% endif %}
+                        {% else %}
+                            <p class="muted">No source rows were found in this snapshot's scoring window.</p>
+                        {% endif %}
+                    {% endfor %}
+                {% endif %}
+            </div>
+        {% else %}
+            <p class="muted">No source factors are available.</p>
+        {% endif %}
+        <h3>Change from personal baseline</h3>
+        {% if snapshot.contributing_factors.trends %}
+            <ul>
+                {% for name, trend in snapshot.contributing_factors.trends.items %}
+                    <li>{{ name|title }} fell {{ trend.drop_percentage }}% from the previous 30-day baseline ({{ trend.baseline }} to {{ trend.recent }}).</li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="muted">No meaningful deterioration against the available personal baseline was detected.</p>
+        {% endif %}
+        <p class="muted">This snapshot uses model {{ snapshot.model_version.version_name }}. Indicator coverage:
+            {% for name, count in snapshot.contributing_factors.coverage.items %}{{ name }}: {{ count }} records{% if not forloop.last %}; {% endif %}{% empty %}not available{% endfor %}
+        </p>
+    {% else %}
+        <p>No risk snapshot can be computed yet. Import validated academic indicators first.</p>
+    {% endif %}
+    {% if recommended_actions %}
+        <h3>Support ideas</h3>
+        <ul>{% for item in recommended_actions %}<li><strong>{{ item.factor|title }}:</strong> {{ item.action }}</li>{% endfor %}</ul>
+    {% endif %}
+</div>
+
+{% if ai_assistant_available %}
+<section class="card ai-support-assistant" aria-labelledby="ai-support-title">
+    <div class="ai-support-assistant__heading">
+        <div>
+            <p class="eyebrow">Decision support · Advisory only</p>
+            <h2 id="ai-support-title">AI Support Assistant</h2>
+            <p class="muted">Turns the current transparent risk evidence into a respectful check-in plan. It does not change the risk score or make decisions about grades, discipline, or eligibility.</p>
+        </div>
+        <span class="ai-support-assistant__status">{{ ai_response.provider|default:'Ready' }}</span>
+    </div>
+    <form method="post" class="ai-support-assistant__form">
+        {% csrf_token %}
+        <label for="{{ ai_assistant_form.focus_area.id_for_label }}">{{ ai_assistant_form.focus_area.label }}</label>
+        {{ ai_assistant_form.focus_area }}
+        <p class="field-help">{{ ai_assistant_form.focus_area.help_text }}</p>
+        <label for="{{ ai_assistant_form.question.id_for_label }}">{{ ai_assistant_form.question.label }}</label>
+        {{ ai_assistant_form.question }}
+        <p class="field-help">{{ ai_assistant_form.question.help_text }}</p>
+        {% if ai_external_available %}
+        <label class="ai-support-assistant__consent">{{ ai_assistant_form.use_external_ai }} <span>{{ ai_assistant_form.use_external_ai.label }}</span></label>
+        <p class="field-help">Only the current score, factor names, aggregate values, and trend percentages are shared—never the student’s name, ID, email, courses, or source records.</p>
+        {% else %}
+        <p class="field-help">This environment currently uses a local evidence summary. An administrator can optionally configure OpenAI through environment secrets.</p>
+        {% endif %}
+        {% for error in ai_assistant_form.non_field_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+        {% for error in ai_assistant_form.question.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+        <button class="button" type="submit">Create support guidance</button>
+    </form>
+    {% if ai_response %}
+    <div class="ai-support-response" role="status" aria-live="polite">
+        <div class="ai-support-response__meta"><strong>{{ ai_response.provider }}</strong>{% if ai_response.used_external_provider %}<span>De-identified AI summary</span>{% else %}<span>Transparent local summary</span>{% endif %}</div>
+        <div class="ai-support-response__title-row">
+            <div><p class="eyebrow">Personalised support plan</p><h3>{{ ai_response.priority_label }}</h3></div>
+            <span class="ai-support-response__priority">{{ snapshot.band|title }} signal</span>
+        </div>
+        <p class="ai-support-response__priority-detail">{{ ai_response.priority_detail }}</p>
+        {% if ai_response.focus_cards %}
+        <div class="ai-support-response__focus-grid" aria-label="Current evidence focus">
+            {% for card in ai_response.focus_cards %}
+            <div class="ai-support-response__focus-card"><strong>{{ card.label }}</strong><span>{{ card.evidence }}</span></div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        <div class="ai-support-response__question"><strong>Suggested opening question</strong><p>{{ ai_response.check_in_question }}</p></div>
+        <div class="ai-support-response__steps"><strong>Action plan</strong><ol>{% for step in ai_response.plan_steps %}<li>{{ step }}</li>{% endfor %}</ol></div>
+        <p class="ai-support-response__follow-up"><strong>Follow-up:</strong> {{ ai_response.follow_up }}</p>
+        {% if ai_response.used_external_provider %}<div class="ai-support-response__answer"><strong>Additional AI guidance</strong><br>{{ ai_response.answer|linebreaksbr }}</div>{% endif %}
+        {% if ai_response.notice %}<p class="field-help">{{ ai_response.notice }}</p>{% endif %}
+    </div>
+    {% endif %}
+</section>
+{% endif %}
+
+{% if assessment_records %}
+<div class="card">
+    <h2>Assessment history</h2>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Course</th><th>Assessment</th><th>Score</th><th>Date</th></tr></thead>
+            <tbody>
+                {% for record in assessment_records %}
+                <tr>
+                    <td>{{ record.course.code }}</td><td>{{ record.assessment_name }}</td>
+                    <td>{{ record.score }} / {{ record.max_score }}</td><td>{{ record.recorded_on }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
+{% if source_records_visible %}
+<div class="card">
+    <h2>Attendance history</h2>
+    {% if attendance_records %}
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Course</th><th>Attended</th><th>Attendance</th><th>Date</th></tr></thead>
+            <tbody>
+                {% for record in attendance_records %}
+                <tr>
+                    <td>{{ record.course.code }}</td>
+                    <td>{{ record.attended }} / {{ record.total }}</td>
+                    <td>{{ record.percentage|floatformat:1 }}%</td>
+                    <td>{{ record.recorded_on }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="muted">No attendance records are available.</p>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h2>Assignment submissions</h2>
+    {% if assignment_records %}
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Course</th><th>Assignment</th><th>Status</th><th>Due</th><th>Submitted</th></tr></thead>
+            <tbody>
+                {% for record in assignment_records %}
+                <tr>
+                    <td>{{ record.course.code }}</td>
+                    <td>{{ record.assignment_name }}</td>
+                    <td><span class="badge{% if record.submitted %} low{% else %} medium{% endif %}">{% if record.submitted %}Submitted{% else %}Not submitted{% endif %}</span></td>
+                    <td>{{ record.due_date|default:"Not recorded" }}</td>
+                    <td>{{ record.submitted_on|default:"Not recorded" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="muted">No assignment records are available.</p>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h2>LMS activity</h2>
+    {% if lms_activity_records %}
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Course</th><th>Logins</th><th>Resource views</th><th>Date</th></tr></thead>
+            <tbody>
+                {% for record in lms_activity_records %}
+                <tr>
+                    <td>{{ record.course.code }}</td>
+                    <td>{{ record.login_count }}</td>
+                    <td>{{ record.resource_views }}</td>
+                    <td>{{ record.activity_date }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="muted">No LMS activity records are available.</p>
+    {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+    <h2>Risk assessment history</h2>
+    {% if risk_history %}
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Computed</th><th>Support band</th><th>Risk score</th><th>Model version</th></tr></thead>
+            <tbody>
+                {% for past_snapshot in risk_history %}
+                <tr>
+                    <td>{{ past_snapshot.computed_at|date:"Y-m-d H:i" }}</td>
+                    <td>{% include 'riskapp/partials/band_badge.html' with band_class=past_snapshot.band band_label=past_snapshot.band|title %}</td>
+                    <td>{{ past_snapshot.score|floatformat:1 }}</td>
+                    <td>{{ past_snapshot.model_version.version_name }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="muted">No previous risk assessments are available.</p>
+    {% endif %}
+</div>
+
+{% if can_intervene %}
+<div class="card" id="intervention-form">
+    <h2>Record mentoring intervention</h2>
+    <form method="post" action="{% url 'record_intervention' student.id %}" class="mentor-intervention-form">
+        {% csrf_token %}
+        <label>Intervention date<input type="date" name="intervention_date" value="{{ now|date:'Y-m-d' }}" required></label>
+        <label>Intervention type<select name="action_type" required>{% for value, label in intervention_types %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+        <label>Identified issue<textarea name="identified_issue" rows="2" placeholder="What support need did the student describe?"></textarea></label>
+        <label>Discussion summary<textarea name="summary" rows="3" placeholder="Summarize the conversation and context." required></textarea></label>
+        <label>Action agreed with student<textarea name="action_agreed" rows="2" placeholder="Record the next step you agreed together."></textarea></label>
+        <label>Follow-up date<input type="datetime-local" name="follow_up_due_at"></label>
+        <div class="mentor-intervention-actions"><button type="submit" name="status" value="planned">Save intervention</button><button class="button-secondary" type="submit" name="status" value="follow_up">Schedule follow-up</button><a class="mentor-row-action" href="{% url 'student_detail' student.id %}">Cancel</a></div>
+    </form>
+</div>
+{% endif %}
+
+<div class="card">
+    <h2>Intervention history</h2>
+    {% if interventions %}
+        <ul>
+            {% for intervention in interventions %}
+                <li>
+                    <strong>{{ intervention.get_action_type_display }}</strong> · {{ intervention.intervention_date|date:'M j, Y' }} — {{ intervention.summary }}
+                    {% if intervention.identified_issue %}<br><span class="muted">Issue: {{ intervention.identified_issue }}</span>{% endif %}
+                    {% if intervention.action_agreed %}<br><span class="muted">Agreed action: {{ intervention.action_agreed }}</span>{% elif intervention.outcome %}<br><span class="muted">Outcome: {{ intervention.outcome }}</span>{% endif %}
+                    <br><span class="muted">Status: {{ intervention.get_status_display }}</span>
+                    {% if intervention.follow_up_due_at %}
+                        <br><span class="muted">Follow-up due: {{ intervention.follow_up_due_at|date:'Y-m-d H:i' }}</span>
+                        {% if not intervention.followed_up_at and can_intervene %}
+                        <form method="post" action="{% url 'record_follow_up' student.id intervention.id %}">
+                            {% csrf_token %}
+                            <input type="text" name="outcome" placeholder="Record follow-up outcome" required>
+                            <button type="submit">Record follow-up</button>
+                        </form>
+                        {% endif %}
+                    {% endif %}
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="muted">No interventions recorded yet.</p>
+    {% endif %}
+</div>
+{% endblock %}

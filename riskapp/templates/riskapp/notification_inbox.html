@@ -1,0 +1,31 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Inbox | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Your workspace · Messages</p>
+        <h1>Notification inbox</h1>
+        <p class="page-description">{{ unread_count }} unread notification{{ unread_count|pluralize }}. Support reminders stay within your account.</p>
+    </div>
+</section>
+<div class="card">
+    {% for notification in notifications %}
+        <article class="notification-item">
+            <div>
+                <h2>{{ notification.title }}</h2>
+                <p>{{ notification.message }}</p>
+                <p class="muted">{{ notification.created_at }}</p>
+            </div>
+            {% if not notification.read_at %}
+            <form method="post" action="{% url 'mark_notification_read' notification.id %}">
+                {% csrf_token %}<button type="submit">Mark as read</button>
+            </form>
+            {% else %}<span class="badge">Read</span>{% endif %}
+        </article>
+    {% empty %}
+        <p>Your inbox is clear.</p>
+    {% endfor %}
+</div>
+{% endblock %}

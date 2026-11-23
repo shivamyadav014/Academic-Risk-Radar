@@ -1,0 +1,24 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Privacy notice | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="card" aria-labelledby="privacy-notice-title">
+    <p class="eyebrow">Version {{ notice_version }}</p>
+    <h1 id="privacy-notice-title">Academic data privacy notice</h1>
+    <p>{{ notice_text }}</p>
+    {% if acknowledged %}
+    <p role="status">You acknowledged this notice version.</p>
+    {% else %}
+    <form method="post">
+        {% csrf_token %}
+        <label>
+            <input type="checkbox" name="acknowledge" value="yes" required>
+            I have read and acknowledge this notice. I understand this acknowledgement is not itself consent.
+        </label>
+        <button type="submit">Acknowledge notice</button>
+    </form>
+    {% endif %}
+    <p><a href="{% url 'privacy_requests' %}">Back to my data and privacy</a></p>
+</section>
+{% endblock %}

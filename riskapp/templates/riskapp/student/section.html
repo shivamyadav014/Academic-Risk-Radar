@@ -1,0 +1,133 @@
+{% extends 'riskapp/base.html' %}
+{% load ui_copy %}
+
+{% block title %}{{ section_page.title }} | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<div class="student-portal student-section-page">
+    <header class="student-section-heading">
+        <div><p class="eyebrow">Your academic workspace</p><h1>{{ section_page.title }}</h1><p class="page-description">{{ section_page.description }}</p></div>
+        <a class="student-back-link" href="{% url 'dashboard' %}">{% include 'riskapp/partials/icon.html' with icon_name='home' %}<span>Overview</span></a>
+    </header>
+    <p class="student-privacy-note student-privacy-note--wide">Your information is private to your account and assigned support team. Academic indicators are not disciplinary or eligibility decisions.</p>
+
+    {% if section == 'profile' %}
+    <section class="student-profile-hero" aria-labelledby="student-profile-name">
+        <span class="student-profile-avatar" aria-hidden="true">{{ student.name|default:user.username|slice:":1"|upper }}</span>
+        <div class="student-profile-identity">
+            <p class="eyebrow">Student profile</p>
+            <h2 id="student-profile-name">{{ student.name|default:user.get_full_name|default:user.username }}</h2>
+            <p>{{ student.programme|default:'Programme not recorded' }}{% if student.department %}<span aria-hidden="true"> · </span>{{ student.department }}{% endif %}</p>
+        </div>
+        <div class="student-profile-id"><span>Registration Number</span><strong>{{ student.student_id }}</strong></div>
+    </section>
+
+    <nav class="student-profile-shortcuts" aria-label="Academic profile shortcuts">
+        <a href="{% url 'student_attendance' %}">Attendance <span aria-hidden="true">→</span></a>
+        <a href="{% url 'student_assessments' %}">Assessments <span aria-hidden="true">→</span></a>
+        <a href="{% url 'student_assignments' %}">Assignments <span aria-hidden="true">→</span></a>
+        <a href="{% url 'student_risk_analysis' %}">Support indicators <span aria-hidden="true">→</span></a>
+    </nav>
+
+    <section class="student-profile-grid" aria-label="Academic profile details">
+        <article class="student-detail-panel student-profile-about">
+            <div class="student-panel-heading"><div><p class="eyebrow">Your information</p><h2>About you</h2></div></div>
+            <dl class="student-definition-list">
+                <div><dt>Programme</dt><dd>{{ student.programme|default:'Not recorded' }}</dd></div>
+                <div><dt>Department</dt><dd>{{ student.department|default:'Not recorded' }}</dd></div>
+                <div><dt>Year of study</dt><dd>{% if student.year %}Year {{ student.year }}{% else %}Not recorded{% endif %}</dd></div>
+                <div><dt>Institution</dt><dd>{{ student.institution.name|default:'Not recorded' }}</dd></div>
+                <div><dt>Email</dt><dd>{% if student.email %}<a href="mailto:{{ student.email }}">{{ student.email }}</a>{% else %}Not recorded{% endif %}</dd></div>
+            </dl>
+        </article>
+        <article class="student-detail-panel student-profile-mentor">
+            <div class="student-panel-heading"><div><p class="eyebrow">Your support team</p><h2>Assigned mentor</h2></div></div>
+            {% if student.mentor %}
+            <div class="student-profile-mentor__person"><span class="student-profile-mentor__avatar" aria-hidden="true">{{ student.mentor.name|slice:":1"|upper }}</span><div><strong>{{ student.mentor.name }}</strong><span>Your academic mentor</span></div></div>
+            <a class="student-text-link" href="{% url 'student_mentoring' %}">View mentoring details <span aria-hidden="true">→</span></a>
+            {% else %}
+            <p class="student-empty-copy">A mentor has not been assigned yet. Your support team will appear here when available.</p>
+            {% endif %}
+        </article>
+    </section>
+
+    <section class="student-detail-panel student-profile-courses" aria-labelledby="student-profile-courses-title">
+        <div class="student-panel-heading">
+            <div><p class="eyebrow">Your learning</p><h2 id="student-profile-courses-title">Enrolled courses</h2></div>
+            <span class="student-record-count">{{ enrolments|length }} course{{ enrolments|length|pluralize }}</span>
+        </div>
+        {% if enrolments %}
+        <div class="student-course-grid">
+            {% for enrolment in enrolments %}
+            <article class="student-course-card">
+                <span class="student-course-card__code">{{ enrolment.course.code }}</span>
+                <h3>{{ enrolment.course.name }}</h3>
+                <dl><div><dt>Semester</dt><dd>{{ enrolment.semester }}</dd></div><div><dt>Section</dt><dd>{{ enrolment.section.name|default:'Not assigned' }}</dd></div></dl>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="student-empty-copy">Your course enrolments will appear here when they are available.</p>
+        {% endif %}
+    </section>
+    {% elif section == 'planner' %}
+    <section class="student-detail-panel student-planner-overview" aria-labelledby="student-planner-title">
+        <div class="student-panel-heading">
+            <div><p class="eyebrow">Plan your next steps</p><h2 id="student-planner-title">Upcoming deadlines and check-ins</h2></div>
+            <a class="student-calendar-download" href="{% url 'student_calendar_export' %}">{% include 'riskapp/partials/icon.html' with icon_name='calendar' %}<span>Add to calendar</span></a>
+        </div>
+        <p class="student-planner-note">Your planner uses assignment deadlines and mentor check-ins recorded in your account. Exam dates and class timetables are not shown unless your institution provides them here.</p>
+        <div class="student-planner-grid">
+            <article class="student-planner-panel">
+                <div class="student-panel-heading"><h3>Assignments to submit</h3><span class="student-record-count">{{ planner_assignments|length }} upcoming</span></div>
+                <ol class="student-planner-list">
+                    {% for assignment in planner_assignments %}
+                    <li>
+                        <time datetime="{{ assignment.due_date|date:'Y-m-d' }}"><strong>{{ assignment.due_date|date:'j' }}</strong><span>{{ assignment.due_date|date:'M Y' }}</span></time>
+                        <div><strong>{{ assignment.assignment_name }}</strong><p>{{ assignment.course.code }} · {{ assignment.course.name }}</p></div>
+                    </li>
+                    {% empty %}
+                    <li class="student-planner-empty">No upcoming assignment deadlines are recorded.</li>
+                    {% endfor %}
+                </ol>
+                <a class="student-text-link" href="{% url 'student_assignments' %}">Open assignment tracker <span aria-hidden="true">&rarr;</span></a>
+            </article>
+            <article class="student-planner-panel">
+                <div class="student-panel-heading"><h3>Mentor check-ins</h3><span class="student-record-count">{{ planner_follow_ups|length }} scheduled</span></div>
+                <ol class="student-planner-list">
+                    {% for follow_up in planner_follow_ups %}
+                    <li>
+                        <time datetime="{{ follow_up.follow_up_due_at|date:'c' }}"><strong>{{ follow_up.follow_up_due_at|date:'j' }}</strong><span>{{ follow_up.follow_up_due_at|date:'M Y' }}</span></time>
+                        <div><strong>{{ follow_up.summary|truncatechars:90 }}</strong><p>{{ follow_up.follow_up_due_at|date:'g:i A' }}{% if follow_up.mentor %} · {{ follow_up.mentor.name }}{% endif %}</p></div>
+                    </li>
+                    {% empty %}
+                    <li class="student-planner-empty">No upcoming mentor check-ins are scheduled.</li>
+                    {% endfor %}
+                </ol>
+                <a class="student-text-link" href="{% url 'student_mentoring' %}">View mentoring sessions <span aria-hidden="true">&rarr;</span></a>
+            </article>
+        </div>
+    </section>
+    {% elif section == 'attendance' %}
+    <section class="student-detail-panel"><div class="student-panel-heading"><h2>Attendance history</h2><span class="student-record-count">{{ attendance_records|length }} recent records</span></div><div class="student-table-wrap"><table><thead><tr><th>Course</th><th>Attended</th><th>Attendance</th><th>Recorded</th></tr></thead><tbody>{% for record in attendance_records %}<tr><td>{{ record.course.code }} · {{ record.course.name }}</td><td>{{ record.attended }} / {{ record.total }}</td><td><strong>{{ record.percentage|floatformat:1 }}%</strong></td><td>{{ record.recorded_on|date:'M j, Y' }}</td></tr>{% empty %}<tr><td colspan="4">Attendance records will appear here when available.</td></tr>{% endfor %}</tbody></table></div></section>
+    {% elif section == 'assessments' %}
+    <section class="student-detail-panel"><div class="student-panel-heading"><h2>Internal assessment results</h2><span class="student-record-count">{{ assessment_records|length }} recent records</span></div><div class="student-table-wrap"><table><thead><tr><th>Course</th><th>Assessment</th><th>Score</th><th>Percentage</th><th>Published</th></tr></thead><tbody>{% for record in assessment_records %}<tr><td>{{ record.course.code }} · {{ record.course.name }}</td><td>{{ record.assessment_name }}</td><td>{{ record.score|floatformat:1 }} / {{ record.max_score|floatformat:1 }}</td><td>{% widthratio record.score record.max_score 100 %}%</td><td>{{ record.recorded_on|date:'M j, Y' }}</td></tr>{% empty %}<tr><td colspan="5">Published assessment results will appear here.</td></tr>{% endfor %}</tbody></table></div></section>
+    {% elif section == 'assignments' %}
+    <section class="student-detail-panel"><div class="student-panel-heading"><h2>Assignment tracker</h2><span class="student-record-count">{{ assignment_records|length }} recent records</span></div><div class="student-table-wrap"><table><thead><tr><th>Assignment</th><th>Course</th><th>Status</th><th>Due</th><th>Submitted</th></tr></thead><tbody>{% for record in assignment_records %}<tr><td>{{ record.assignment_name }}</td><td>{{ record.course.code }}</td><td><span class="student-status student-status--{% if record.submitted %}low{% elif record.due_date and record.due_date < today %}high{% else %}watch{% endif %}">{% if record.submitted %}Submitted{% elif record.due_date and record.due_date < today %}Overdue{% else %}To do{% endif %}</span></td><td>{{ record.due_date|date:'M j, Y'|default:'—' }}</td><td>{{ record.submitted_on|date:'M j, Y'|default:'—' }}</td></tr>{% empty %}<tr><td colspan="5">Your assignments will appear here when available.</td></tr>{% endfor %}</tbody></table></div></section>
+    {% elif section == 'lms' %}
+    <section class="student-detail-panel"><div class="student-panel-heading"><h2>Learning-platform activity</h2><span class="student-record-count">{{ lms_records|length }} recent records</span></div><div class="student-table-wrap"><table><thead><tr><th>Course</th><th>Logins</th><th>Resource views</th><th>Activity date</th></tr></thead><tbody>{% for record in lms_records %}<tr><td>{{ record.course.code }} · {{ record.course.name }}</td><td>{{ record.login_count }}</td><td>{{ record.resource_views }}</td><td>{{ record.activity_date|date:'M j, Y' }}</td></tr>{% empty %}<tr><td colspan="4">LMS activity will appear here when your institution syncs it.</td></tr>{% endfor %}</tbody></table></div></section>
+    {% elif section == 'risk' %}
+    <section class="student-detail-panel"><div class="student-panel-heading"><h2>Your current support indicators</h2>{% if snapshot %}<span class="student-status student-status--{{ snapshot.band }}">{{ snapshot.band|title }}</span>{% endif %}</div>{% if snapshot %}<div class="student-risk-detail"><div><strong class="student-score">{{ snapshot.score|floatformat:0 }}<small> / 100</small></strong><p>Indicator score · updated {{ snapshot.computed_at|date:'M j, Y' }}</p></div><div><h3>Contributing factors</h3><p class="student-factor-intro">Contribution points describe how much each factor influenced this indicator; observed performance is your recorded result.</p>{% for factor in snapshot.contributing_factors.ranked %}<div class="student-factor-row"><div class="student-factor-row__heading"><strong>{{ factor.name|title }}</strong><span>{{ factor.weighted_contribution|floatformat:1 }} points</span></div><div class="student-progress student-progress--factor"><span style="width: {{ factor.weighted_contribution|default:0 }}%"></span></div><p>Observed {{ factor.observed_value|floatformat:1 }}% · {{ factor.source_record_count }} source records</p></div>{% empty %}<p>No explainable factors are available yet.</p>{% endfor %}</div></div>{% if snapshot.contributing_factors.trends %}<h3>Change from your personal baseline</h3><ul>{% for name, trend in snapshot.contributing_factors.trends.items %}<li>{{ name|title }} changed {{ trend.drop_percentage }}% from its recent baseline.</li>{% endfor %}</ul>{% else %}<p class="student-empty-copy">No meaningful deterioration against your available personal baseline was detected.</p>{% endif %}{% else %}<p class="student-empty-copy">A support indicator will appear after sufficient academic records are available.</p>{% endif %}</section>
+    {% elif section == 'recommendations' %}
+    <section class="student-detail-panel"><div class="student-panel-heading"><h2>Practical next steps</h2><span class="student-record-count">Based on your records</span></div>{% for item in support_actions %}<div class="student-action-row{% if item.completed %} is-complete{% endif %}" data-recommendation="{{ item.key }}"><span class="student-action-check">{% include 'riskapp/partials/icon.html' with icon_name='check' %}</span><div><strong>{{ item.factor|title }}</strong><p>{{ item.action }}</p><span class="student-action-deadline">Suggested by {{ item.deadline|date:'M j' }}</span></div><form method="post" action="{% url 'complete_student_action' item.key %}" class="student-action-form">{% csrf_token %}<input type="hidden" name="completed" value="{% if item.completed %}false{% else %}true{% endif %}"><input type="hidden" name="return_to" value="recommendations"><button class="student-action-toggle" type="submit" aria-pressed="{{ item.completed|yesno:'true,false' }}">{% if item.completed %}Completed{% else %}Mark complete{% endif %}</button></form></div>{% empty %}<div class="student-empty"><span class="student-empty__icon">{% include 'riskapp/partials/icon.html' with icon_name='check' %}</span><div><h3>Nothing urgent to add</h3><p>New suggestions will appear when your recorded indicators show a useful next step.</p></div></div>{% endfor %}</section>
+    {% elif section == 'mentoring' %}
+    <section class="student-section-grid"><article class="student-detail-panel"><h2>Your assigned mentor</h2>{% if student.mentor %}<div class="student-mentor-profile"><span class="student-mentor-avatar">{{ student.mentor.name|slice:":1"|upper }}</span><div><h3>{{ student.mentor.name }}</h3><p>Faculty mentor{% if student.mentor.department %} · {{ student.mentor.department }}{% endif %}</p></div></div><a class="student-mentor-email" href="mailto:{{ student.mentor.email }}">{{ student.mentor.email }}</a>{% if open_chat_request %}<p class="student-request-open">Your session request is with your mentor.</p>{% else %}<form method="post" action="{% url 'request_mentor_chat' %}" class="student-chat-request student-mentor-request">{% csrf_token %}<label for="student-session-note">What would you like to discuss?</label><textarea id="student-session-note" name="message" rows="3" maxlength="500"></textarea><button class="button student-primary-button" type="submit" aria-label="Request a chat with my mentor">Request a session</button></form>{% endif %}{% else %}<p class="student-empty-copy">A mentor has not been assigned yet. Your institution can help connect you with one.</p>{% endif %}</article><article class="student-detail-panel"><h2>Scheduled follow-ups</h2><ol class="student-session-list">{% for intervention in interventions %}{% if intervention.follow_up_due_at %}<li><strong>{{ intervention.action_type|title }}</strong><span>{{ intervention.follow_up_due_at|date:'M j, Y · g:i A' }}</span><p>{% if intervention.followed_up_at %}Completed{% else %}Follow-up planned{% endif %}</p></li>{% endif %}{% empty %}<li class="student-empty-copy">No mentoring sessions are scheduled yet.</li>{% endfor %}</ol></article></section>
+    {% elif section == 'notifications' %}
+    <section class="student-detail-panel"><div class="student-panel-heading"><h2>Recent notifications</h2><a class="student-text-link" href="{% url 'notification_preferences' %}">Preferences <span aria-hidden="true">&rarr;</span></a></div><ol class="student-notification-list">{% for notification in notifications %}<li><span class="student-activity-icon">{% include 'riskapp/partials/icon.html' with icon_name='bell' %}</span><div><strong>{{ notification.title }}</strong><p>{{ notification.message }}</p><time datetime="{{ notification.created_at|date:'c' }}">{{ notification.created_at|date:'M j, Y · g:i A' }}</time></div></li>{% empty %}<li class="student-empty-copy">You’re all caught up. New updates will appear here.</li>{% endfor %}</ol></section>
+    {% elif section == 'progress' %}
+    <section class="student-section-grid"><article class="student-detail-panel"><h2>Academic progress</h2><div class="student-table-wrap"><table><thead><tr><th>Recorded</th><th>Support signal</th><th>Indicator score</th><th>Model</th></tr></thead><tbody>{% for item in risk_history %}<tr><td>{{ item.computed_at|date:'M j, Y' }}</td><td><span class="student-status student-status--{{ item.band }}">{{ item.band|title }}</span></td><td>{{ item.score|floatformat:1 }}</td><td>{{ item.model_version.version_name }}</td></tr>{% empty %}<tr><td colspan="4">Your progress history will appear as assessments are recorded.</td></tr>{% endfor %}</tbody></table></div></article><article class="student-detail-panel"><h2>Support activity</h2><ol class="student-session-list">{% for intervention in interventions %}<li><strong>{{ intervention.action_type|title }}</strong><span>{{ intervention.created_at|date:'M j, Y' }}</span><p>{{ intervention.summary }}{% if intervention.outcome %} · {{ intervention.outcome }}{% endif %}</p></li>{% empty %}<li class="student-empty-copy">Mentoring activity will appear here after a session is recorded.</li>{% endfor %}</ol></article></section>
+    {% elif section == 'support' %}
+    <section class="student-section-grid"><article class="student-detail-panel"><h2>Talk to your mentor</h2><p>If you would like to discuss a course, result, or support option, your mentor is the best place to start.</p>{% if student.mentor %}<a class="button student-primary-button" href="mailto:{{ student.mentor.email }}">Email {{ student.mentor.name }}</a>{% else %}<p class="student-empty-copy">Your institution has not assigned a mentor yet.</p>{% endif %}</article><article class="student-detail-panel"><h2>Your privacy and data</h2><p>Your academic indicators are used to support learning conversations. You can review the privacy notice and ask about your records here.</p><div class="student-support-links"><a href="{% url 'privacy_notice' %}">Read the privacy notice</a><a href="{% url 'privacy_requests' %}">Manage my data request</a></div></article></section>
+    {% endif %}
+</div>
+{% endblock %}

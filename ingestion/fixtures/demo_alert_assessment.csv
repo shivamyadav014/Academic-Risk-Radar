@@ -1,0 +1,5 @@
+student_id,course_code,score,max_score,assessment_name,recorded_on
+S-2024-120,CSE101,5,100,Alert demo quiz 1,2026-10-21
+S-2024-120,CSE101,5,100,Alert demo quiz 2,2026-10-28
+S-2024-120,CSE101,5,100,Alert demo quiz 3,2026-11-04
+S-2024-120,CSE101,5,100,Alert demo quiz 4,2026-11-11

@@ -1,0 +1,31 @@
+{% load ui_copy %}
+{% ui_copy_as as copy %}
+<div class="data-table">
+    {% if filter_chips %}
+    <ul class="filter-chips" aria-label="{{ filter_label }}">
+        {% for chip in filter_chips %}<li><a class="filter-chip" href="{{ chip.url }}">{{ chip.label }} <span class="filter-chip-remove">Remove</span></a></li>{% endfor %}
+    </ul>
+    {% endif %}
+    <div class="data-table__scroll" role="region" aria-label="{{ table_label }}" tabindex="0">
+        <table>
+            <caption class="sr-only">{{ table_caption|default:copy.table.caption }}</caption>
+            <thead>
+                <tr>{% for header in headers %}<th scope="col">{{ header }}</th>{% endfor %}</tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+                {% empty %}
+                <tr><td class="data-table__empty" colspan="{{ headers|length }}">{{ empty_message }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_links %}
+    <nav class="pagination" aria-label="{{ copy.pagination.label }}">
+        {% if previous_url %}<a class="button button-secondary" href="{{ previous_url }}" rel="prev">{{ copy.table.previous }}</a>{% else %}<span></span>{% endif %}
+        <span>{{ page_label }}</span>
+        {% if next_url %}<a class="button button-secondary" href="{{ next_url }}" rel="next">{{ copy.table.next }}</a>{% endif %}
+    </nav>
+    {% endif %}
+</div>

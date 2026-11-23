@@ -1,0 +1,35 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Audit Log | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Workspace · Accountability</p>
+        <h1>Audit trail</h1>
+        <p class="page-description">Model changes, imports, scoring batches, alert actions, and exports are recorded by institution.</p>
+    </div>
+    <div class="actions">
+        <a class="button button-secondary" href="{% url 'audit_log_export' %}?action={{ audit_filters.action|urlencode }}&actor={{ audit_filters.actor|urlencode }}&from={{ audit_filters.from|urlencode }}&to={{ audit_filters.to|urlencode }}">Export CSV</a>
+        <a class="button" href="{% url 'audit_log_export_pdf' %}?action={{ audit_filters.action|urlencode }}&actor={{ audit_filters.actor|urlencode }}&from={{ audit_filters.from|urlencode }}&to={{ audit_filters.to|urlencode }}">Export PDF</a>
+    </div>
+</section>
+<div class="card">
+    <form method="get" class="grid">
+        <label>Action contains<input type="text" name="action" value="{{ audit_filters.action }}"></label>
+        <label>Actor contains<input type="text" name="actor" value="{{ audit_filters.actor }}"></label>
+        <label>From<input type="date" name="from" value="{{ audit_filters.from }}"></label>
+        <label>To<input type="date" name="to" value="{{ audit_filters.to }}"></label>
+        <div class="actions"><button type="submit">Filter audit log</button><a href="{% url 'audit_log' %}">Clear</a></div>
+    </form>
+    <table>
+        <thead><tr><th>When</th><th>Action</th><th>Actor</th><th>IP address</th><th>Details</th></tr></thead>
+        <tbody>
+        {% for entry in entries %}
+            <tr><td>{{ entry.created_at }}</td><td>{{ entry.action }}</td><td>{{ entry.actor }}</td><td>{{ entry.ip_address|default:'—' }}</td><td>{{ entry.details }}</td></tr>
+        {% empty %}<tr><td colspan="5">No audit entries yet.</td></tr>{% endfor %}
+        </tbody>
+    </table>
+    <p class="muted">Page {{ pagination.page }} of {{ pagination.pages }} ({{ pagination.total }} entries)</p>
+</div>
+{% endblock %}

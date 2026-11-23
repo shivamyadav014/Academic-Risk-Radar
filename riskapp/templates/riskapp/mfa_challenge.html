@@ -1,0 +1,22 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Verify sign-in | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="card" aria-labelledby="mfa-title">
+    <p class="eyebrow">Administrator verification</p>
+    <h1 id="mfa-title">Verify your sign-in</h1>
+    <p>Enter the current code from your authenticator app to continue.</p>
+    {% if locked %}
+    <p role="alert">MFA verification is temporarily locked after repeated invalid codes. Sign out and try again in 15 minutes.</p>
+    {% else %}
+    <form method="post" autocomplete="off">
+        {% csrf_token %}
+        <label for="mfa-code">Authenticator code</label>
+        <input id="mfa-code" name="code" type="text" inputmode="numeric" pattern="[0-9]{6}"
+               autocomplete="one-time-code" maxlength="6" required>
+        <button type="submit">Verify and continue</button>
+    </form>
+    {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Message Templates | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Workspace · Administration</p>
+        <h1>Notification templates</h1>
+        <p class="page-description">Customize institution alert email copy. Available alert variables: student_name, risk_band, alert_message, breach_at (legacy: acknowledgement_due_at).</p>
+    </div>
+</section>
+<div class="card">
+    <h2>Add institution template</h2>
+    <form method="post">
+        {% csrf_token %}
+        {% for field in form %}
+            <label>{{ field.label }}{{ field }}{% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}</label>
+        {% endfor %}
+        {% for error in form.non_field_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+        <button type="submit">Save template</button>
+    </form>
+</div>
+<div class="card">
+    <h2>Institution templates</h2>
+    <table>
+        <thead><tr><th>Key</th><th>Subject</th><th>Enabled</th><th></th></tr></thead>
+        <tbody>
+        {% for template in templates %}
+            <tr>
+                <td>{{ template.key }}</td><td>{{ template.subject }}</td>
+                <td>{% if template.enabled %}Yes{% else %}No{% endif %}</td>
+                <td><a href="{% url 'admin_notification_template_edit' template.id %}">Edit</a></td>
+            </tr>
+        {% empty %}<tr><td colspan="4">No institution-specific templates. The built-in alert template is used.</td></tr>{% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

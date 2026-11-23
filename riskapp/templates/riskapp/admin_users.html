@@ -1,0 +1,78 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}User Accounts | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Workspace · Administration</p>
+        <h1>User accounts and roles</h1>
+        <p class="page-description">Create institution-scoped accounts and assign a role. Student accounts must be linked to their own student profile.</p>
+    </div>
+</section>
+<div class="card">
+    <h2>Assign a student's primary mentor</h2>
+    <p class="muted">This mentor receives new risk alerts for the student. Both must belong to your institution.</p>
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="assign_mentor">
+        {% for field in mentor_assignment_form %}
+        <label>
+            {{ field.label }}
+            {{ field }}
+            {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+        </label>
+        {% endfor %}
+        {% for error in mentor_assignment_form.non_field_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+        <button type="submit">Save mentor assignment</button>
+    </form>
+    <hr>
+    <p class="muted">Auto-assignment matches institution and department, then chooses the eligible mentor with the fewest assigned students.</p>
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="auto_assign_mentors">
+        <button type="submit">Auto-assign unassigned students</button>
+    </form>
+</div>
+<div class="card">
+    <h2>Create an account</h2>
+    <p class="muted">Student accounts are created and linked here by an administrator; imports never create accounts or set passwords. To link an existing login, edit its student account and select the unlinked student profile from your institution.</p>
+    <form method="post">
+        {% include 'riskapp/_institution_user_form.html' %}
+    </form>
+</div>
+<div class="card">
+    <h2>Student primary mentors</h2>
+    <table>
+        <thead><tr><th>Student</th><th>Student ID</th><th>Login account</th><th>Primary mentor</th></tr></thead>
+        <tbody>
+        {% for student in students %}
+            <tr>
+                <td>{{ student.name }}</td>
+                <td>{{ student.student_id }}</td>
+                <td>{% if student.user_id %}{{ student.user.username }}{% else %}Not linked{% endif %}</td>
+                <td>{{ student.mentor.name|default:'Unassigned' }}</td>
+            </tr>
+        {% empty %}<tr><td colspan="4">No students in this institution.</td></tr>{% endfor %}
+        </tbody>
+    </table>
+</div>
+<div class="card">
+    <h2>Institution accounts</h2>
+    <table>
+        <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Department</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        {% for profile in profiles %}
+            <tr>
+                <td>{{ profile.user.username }}</td>
+                <td>{% if profile.role == 'student' %}{{ profile.user.student_profile.name|default:profile.user.get_full_name|default:'—' }}{% else %}{{ profile.user.get_full_name|default:'—' }}{% endif %}</td>
+                <td>{{ profile.get_role_display }}</td>
+                <td>{{ profile.department|default:'—' }}</td>
+                <td>{% if profile.user.is_active %}Active{% else %}Inactive{% endif %}</td>
+                <td><a href="{% url 'admin_user_edit' profile.user_id %}">Edit</a></td>
+            </tr>
+        {% empty %}<tr><td colspan="6">No accounts in this institution.</td></tr>{% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

@@ -1,0 +1,100 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}{% if is_admin %}Privacy requests{% else %}My data & privacy{% endif %} | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <div>
+        <p class="eyebrow">Privacy controls</p>
+        <h1>{% if is_admin %}Privacy requests{% else %}My data &amp; privacy{% endif %}</h1>
+        <p class="page-description">
+            {% if is_admin %}
+            Review institution-scoped student erasure requests. Fulfillment deletes linked academic and support records; immutable audit history is retained.
+            {% else %}
+            Download a copy of your student data or request account and record erasure for administrator review.
+            {% endif %}
+        </p>
+    </div>
+</section>
+
+{% if is_admin %}
+<section class="card">
+    <h2>Student erasure requests</h2>
+    {% if privacy_requests %}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr><th>Subject reference</th><th>Status</th><th>Requested</th><th>Review note</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+                {% for item in privacy_requests %}
+                <tr>
+                    <td>{{ item.requester.username|default:item.subject_reference }} <span class="muted">({{ item.subject_reference }})</span></td>
+                    <td>{{ item.get_status_display }}</td>
+                    <td>{{ item.created_at|date:'Y-m-d H:i' }}</td>
+                    <td>{{ item.review_note|default:'—' }}</td>
+                    <td>
+                        {% if item.status == 'requested' or item.status == 'in_review' %}
+                        <form method="post" action="{% url 'review_privacy_request' item.pk %}">
+                            {% csrf_token %}
+                            <label for="review-note-{{ item.pk }}">Review note</label>
+                            <textarea id="review-note-{{ item.pk }}" name="review_note" rows="2"></textarea>
+                            <button type="submit" name="status" value="in_review">Mark in review</button>
+                            <button type="submit" name="status" value="declined">Decline request</button>
+                            <label>
+                                <input type="checkbox" name="confirm_erasure" value="yes">
+                                I reviewed the request and confirm permanent erasure.
+                            </label>
+                            <button type="submit" name="status" value="fulfilled" data-confirm="Permanently erase all linked student records and the account? This cannot be undone.">Permanently erase student data</button>
+                        </form>
+                        {% else %}
+                        <span>Resolved {{ item.resolved_at|date:'Y-m-d H:i' }}</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="empty-state">There are no privacy requests for your institution.</p>
+    {% endif %}
+</section>
+{% else %}
+<section class="card">
+    <h2>Download your information</h2>
+    <p>Export includes your account and linked student profile, course enrolments, attendance, assessments, assignments, LMS activity, support history, and mentoring actions.</p>
+    <a class="button button-primary" href="{% url 'export_my_student_data' %}">Download my data (JSON)</a>
+</section>
+
+<section class="card">
+    <h2>Request erasure</h2>
+    <p>Requests are reviewed by your institution administrator. If fulfilled, your linked student record, academic inputs, support history, mentoring actions, and account will be permanently deleted. Immutable audit entries are retained.</p>
+    <form method="post">
+        {% csrf_token %}
+        <label>
+            <input type="checkbox" name="confirm_request" value="yes" required>
+            I understand this request requires administrator review and may permanently remove linked records if fulfilled.
+        </label>
+        <button type="submit" {% if open_request %}disabled{% endif %}>Submit erasure request</button>
+        {% if open_request %}<p role="status">You already have an open erasure request.</p>{% endif %}
+    </form>
+</section>
+
+<section class="card">
+    <h2>Your requests</h2>
+    {% if privacy_requests %}
+    <ul>
+        {% for item in privacy_requests %}
+        <li>
+            <strong>{{ item.get_status_display }}</strong> · {{ item.created_at|date:'Y-m-d H:i' }}
+            {% if item.review_note %}<br><span class="muted">{{ item.review_note }}</span>{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty-state">You have not submitted a privacy request.</p>
+    {% endif %}
+</section>
+{% endif %}
+{% endblock %}

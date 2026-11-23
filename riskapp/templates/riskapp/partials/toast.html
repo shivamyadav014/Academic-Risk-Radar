@@ -1,0 +1,5 @@
+<div class="toast toast--{{ toast_kind|default:'info' }}" role="status" aria-live="polite" aria-atomic="true">
+    {% if toast_icon %}<span class="toast__icon">{% include 'riskapp/partials/icon.html' with icon_name='check' %}</span>{% endif %}
+    <p>{{ toast_message }}</p>
+    {% if toast_action_url %}<a href="{{ toast_action_url }}">{{ toast_action_label }}</a>{% endif %}
+</div>

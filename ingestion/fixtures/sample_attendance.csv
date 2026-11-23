@@ -1,0 +1,3 @@
+student_id,course_code,attended,total,recorded_on
+S-2024-101,CSE101,18,20,2026-10-25
+UNKNOWN-ATTENDANCE,CSE101,8,10,2026-10-25

@@ -1,0 +1,40 @@
+{% load ui_copy %}
+{% ui_copy_as as copy %}
+<div aria-live="polite" aria-atomic="false">
+<div class="popover-heading">
+    <strong>{{ copy.shell.notifications }}</strong>
+    <span>{{ unread_notification_count }} {{ copy.shell.notifications_unread }}</span>
+</div>
+{% for notification in notifications %}
+<div class="notification-item{% if not notification.read_at %} notification-item--unread{% endif %}">
+    {% if notification.kind == 'mentor_message' and user_role == 'student' and notification.inbox_message_id %}
+    <a href="{% url 'inbox_detail' notification.inbox_message_id %}">
+    {% elif notification.kind == 'attendance_follow_up' and user_role == 'mentor' and notification.inbox_message_id %}
+    <a href="{% url 'inbox_detail' notification.inbox_message_id %}">
+    {% elif notification.kind == 'mentor_chat_request' and user_role == 'mentor' %}
+    <a href="{% url 'inbox' %}?category=help_requests">
+    {% elif notification.alert_id and user_role == 'mentor' %}
+    <a href="{% url 'mentor_alert_drawer' notification.alert_id %}">
+    {% elif notification.intervention_id and user_role != 'admin' %}
+    <a href="{% url 'student_detail' notification.intervention.student_id %}">
+    {% else %}
+    <a href="{% url 'notification_inbox' %}">
+    {% endif %}
+        <strong>{{ notification.title }}</strong>
+        <span>{{ notification.message|truncatechars:80 }}</span>
+    </a>
+    {% if not notification.read_at %}
+    <form method="post" action="{% url 'mark_notification_read' notification.pk %}"
+          hx-post="{% url 'mark_notification_read' notification.pk %}"
+          hx-target="#notification-panel-content" hx-swap="innerHTML">
+        {% csrf_token %}
+        <button type="submit">{{ copy.shell.notification_mark_read }}</button>
+    </form>
+    {% endif %}
+</div>
+{% empty %}
+<p class="empty-state">{{ copy.shell.notifications_all_caught_up }}</p>
+{% endfor %}
+<a class="popover-footer" href="{% url 'notification_inbox' %}">{{ copy.shell.notification_open_inbox }}</a>
+</div>
+{% if notification_oob %}<span id="notification-count" class="notification-count" hx-swap-oob="outerHTML"{% if not unread_notification_count %} hidden{% endif %}>{{ unread_notification_count }}</span>{% endif %}
