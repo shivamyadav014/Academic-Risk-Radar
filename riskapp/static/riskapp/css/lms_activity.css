@@ -1,0 +1,282 @@
+.student-lms-activity-page {
+    --tracker-surface: var(--color-surface);
+    --tracker-raised: var(--color-surface-raised);
+    --tracker-text: var(--color-text);
+    --tracker-muted: var(--color-text-muted);
+    --tracker-border: var(--color-border);
+    gap: 14px;
+    padding-bottom: 90px;
+    color: var(--tracker-text);
+}
+
+html[data-role="student"][data-theme="dark"] .student-lms-activity-page {
+    --tracker-surface: #1e293b;
+    --tracker-raised: #273449;
+    --tracker-text: #f8fafc;
+    --tracker-muted: #cbd5e1;
+    --tracker-border: #475569;
+}
+
+.student-lms-activity-page .student-detail-panel,
+.student-lms-activity-page .student-metric {
+    min-width: 0;
+    border-color: var(--tracker-border);
+    background: var(--tracker-surface);
+    color: var(--tracker-text);
+}
+
+.student-lms-activity-page .student-panel-heading h2,
+.student-lms-activity-page .student-metric > strong,
+.student-lms-activity-page .tracker-gauge__score {
+    color: var(--tracker-text);
+}
+
+.student-lms-activity-page .student-metric__top,
+.student-lms-activity-page .student-metric > p,
+.student-lms-activity-page .student-record-count,
+.student-lms-activity-page .student-empty-copy,
+.student-lms-activity-page .tracker-gauge-caption,
+.student-lms-activity-page .tracker-gauge-disclaimer,
+.student-lms-activity-page .tracker-dialog-dates dt {
+    color: var(--tracker-muted);
+}
+
+.student-lms-activity-page .tracker-gauge--strong .tracker-gauge__progress { stroke: var(--color-low); }
+.student-lms-activity-page .tracker-gauge--steady .tracker-gauge__progress { stroke: var(--color-info); }
+.student-lms-activity-page .tracker-gauge--quiet .tracker-gauge__progress { stroke: var(--color-elevated); }
+.student-lms-activity-page .tracker-support-label--strong { background: var(--color-low-soft); color: #166534; }
+.student-lms-activity-page .tracker-support-label--steady { background: var(--color-info-soft); color: #1e40af; }
+.student-lms-activity-page .tracker-support-label--quiet { background: var(--color-elevated-soft); color: #9a3412; }
+
+html[data-role="student"][data-theme="dark"] .student-lms-activity-page .tracker-support-label--strong { background: #14532d; color: #dcfce7; }
+html[data-role="student"][data-theme="dark"] .student-lms-activity-page .tracker-support-label--steady { background: #1e3a8a; color: #dbeafe; }
+html[data-role="student"][data-theme="dark"] .student-lms-activity-page .tracker-support-label--quiet { background: #7c2d12; color: #ffedd5; }
+
+.lms-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lms-kpi { min-height: 126px; }
+.lms-last-updated { margin: -5px 2px 0; color: var(--tracker-muted); font-size: 10px; }
+.lms-sync-banner {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 13px 15px;
+    border: 1px solid var(--tracker-border);
+    border-left: 4px solid var(--color-elevated);
+    border-radius: 8px;
+    background: var(--tracker-raised);
+    color: var(--tracker-text);
+}
+.lms-sync-banner > div { display: grid; gap: 4px; }
+.lms-sync-banner span,
+.lms-sync-banner small { color: var(--tracker-muted); font-size: 11px; }
+.lms-sync-dismiss {
+    min-height: 32px;
+    flex: 0 0 auto;
+    padding: 0 10px;
+    border: 1px solid var(--tracker-border);
+    border-radius: 7px;
+    background: var(--tracker-surface);
+    color: var(--tracker-text);
+}
+
+.lms-chart-scroll,
+.lms-calendar-scroll { width: 100%; overflow-x: auto; }
+.lms-calendar-scroll {
+    padding: 4px 2px 8px;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+.lms-calendar-scroll::-webkit-scrollbar { display: none; }
+.lms-weekly-chart { display: block; width: 100%; min-width: 760px; height: auto; }
+.lms-chart-grid { stroke: var(--tracker-border); stroke-width: 1; }
+.lms-chart-axis { stroke: var(--tracker-muted); stroke-width: 1; }
+.lms-chart-axis-label,
+.lms-chart-axis-title { fill: var(--tracker-muted); font-size: 10px; }
+.lms-chart-axis-title { font-size: 9px; }
+.lms-chart-bar--logins { fill: var(--color-low); }
+.lms-chart-bar--views { fill: var(--color-info); }
+.lms-chart-average { stroke: var(--color-primary); stroke-dasharray: 6 5; stroke-width: 1.5; }
+.lms-chart-average-label { fill: var(--color-primary); font-size: 10px; font-weight: 700; }
+.lms-chart-legend,
+.lms-heatmap-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px 16px;
+    margin: 10px 0 0;
+    padding: 0;
+    color: var(--tracker-muted);
+    font-size: 10px;
+    list-style: none;
+}
+.lms-chart-legend li,
+.lms-heatmap-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.lms-chart-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.lms-chart-key--logins { background: var(--color-low); }
+.lms-chart-key--views { background: var(--color-info); }
+.lms-chart-key--average { width: 18px; height: 0; border-top: 2px dashed var(--color-primary); }
+.lms-chart-summary { margin: 9px 0 0; color: var(--tracker-muted); font-size: 10px; line-height: 1.5; }
+
+.lms-calendar {
+    --lms-calendar-cell-size: clamp(10px, 1vw, 14px);
+    --lms-calendar-gap: clamp(3px, 0.35vw, 5px);
+    display: grid;
+    width: 100%;
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: clamp(6px, 1vw, 12px);
+}
+.lms-calendar-day-labels {
+    display: grid;
+    grid-template-rows: 24px repeat(7, var(--lms-calendar-cell-size));
+    gap: var(--lms-calendar-gap);
+    color: var(--tracker-muted);
+    font-size: 9px;
+}
+.lms-calendar-day-labels span { display: flex; align-items: center; }
+.lms-calendar-weeks {
+    display: grid;
+    min-width: 0;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: var(--lms-calendar-gap);
+    align-items: start;
+}
+.lms-calendar-week { display: grid; grid-template-rows: 24px auto; gap: var(--lms-calendar-gap); justify-items: center; }
+.lms-calendar-month {
+    display: flex;
+    width: 100%;
+    min-height: 24px;
+    align-items: center;
+    justify-content: center;
+    color: var(--tracker-muted);
+    font-size: 9px;
+    text-align: center;
+    white-space: nowrap;
+}
+.lms-calendar-days {
+    display: grid;
+    width: var(--lms-calendar-cell-size);
+    grid-template-rows: repeat(7, var(--lms-calendar-cell-size));
+    gap: var(--lms-calendar-gap);
+}
+.lms-calendar-days .lms-heatmap-cell { width: 100%; height: 100%; }
+.lms-heatmap-cell {
+    display: block;
+    width: 16px;
+    height: 16px;
+    overflow: hidden;
+    border: 1px solid var(--tracker-border);
+    border-radius: 3px;
+    background: var(--tracker-raised);
+    color: transparent;
+    font-size: 0;
+    text-decoration: none;
+}
+.lms-heatmap-cell--1 { border-style: dotted; background: color-mix(in srgb, var(--color-low) 22%, var(--tracker-surface)); }
+.lms-heatmap-cell--2 { border-style: dashed; background: color-mix(in srgb, var(--color-low) 48%, var(--tracker-surface)); }
+.lms-heatmap-cell--3 { border: 2px double var(--color-low); background: color-mix(in srgb, var(--color-low) 72%, var(--tracker-surface)); }
+.lms-heatmap-cell--empty { border-color: transparent; background: transparent; visibility: hidden; }
+.lms-heatmap-cell.is-selected { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.lms-heatmap-legend .lms-heatmap-cell { flex: 0 0 16px; }
+
+.lms-course-panel .tracker-course-rates { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.lms-course-panel .tracker-course-rate { position: relative; }
+.lms-course-panel .tracker-course-rate.is-selected { border-color: var(--color-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 20%, transparent); }
+.lms-course-panel .tracker-course-rate__heading { display: grid; gap: 4px; }
+.lms-course-last-active { color: var(--tracker-muted); font-size: 10px; }
+.lms-engagement-fill--strong { background: var(--color-low); }
+.lms-engagement-fill--steady { background: var(--color-info); }
+.lms-engagement-fill--quiet { background: var(--color-elevated); }
+.lms-inactive-badge {
+    display: inline-flex;
+    width: fit-content;
+    padding: 4px 7px;
+    border: 1px solid color-mix(in srgb, var(--color-elevated) 45%, var(--tracker-border));
+    border-radius: 999px;
+    background: var(--color-elevated-soft);
+    color: #7c2d12;
+    font-size: 9px;
+    font-weight: 700;
+}
+html[data-role="student"][data-theme="dark"] .lms-inactive-badge { background: #7c2d12; color: #ffedd5; }
+.lms-insights-grid { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+
+.lms-search-form input:not([type="hidden"]) { width: auto; }
+.lms-table { min-width: 700px; }
+.lms-table tbody tr[data-lms-row] { cursor: pointer; }
+.lms-table tbody tr[data-lms-row]:hover { background: var(--tracker-raised); }
+.lms-table tbody tr[data-lms-row]:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
+.lms-status-pill--active { border-color: #86efac; background: #f0fdf4; color: #166534; }
+.lms-status-pill--low { border-color: #fdba74; background: #fff7ed; color: #9a3412; }
+.lms-status-pill--none { border-color: var(--tracker-border); background: var(--tracker-raised); color: var(--tracker-muted); }
+html[data-role="student"][data-theme="dark"] .lms-status-pill--active { border-color: #166534; background: #14532d; color: #dcfce7; }
+html[data-role="student"][data-theme="dark"] .lms-status-pill--low { border-color: #9a3412; background: #7c2d12; color: #ffedd5; }
+html[data-role="student"][data-theme="dark"] .lms-status-pill--none { border-color: var(--tracker-border); background: var(--tracker-raised); color: var(--tracker-muted); }
+.lms-dialog-note { color: var(--tracker-muted); font-size: 11px; line-height: 1.55; }
+
+.student-lms-activity-page :is(a, button, input):focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 3px;
+}
+
+@media (max-width: 820px) {
+    .student-lms-activity-page .lms-summary-grid,
+    .student-lms-activity-page .lms-insights-grid { grid-template-columns: 1fr; }
+    .lms-sync-banner { align-items: flex-start; }
+}
+
+@media (max-width: 480px) {
+    .student-lms-activity-page .tracker-gauge-layout { grid-template-columns: 110px minmax(0, 1fr); gap: 10px; }
+    .student-lms-activity-page .tracker-gauge { width: 108px; height: 108px; }
+    .lms-sync-banner { flex-direction: column; }
+    .lms-sync-dismiss { align-self: flex-start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .student-lms-activity-page *,
+    .student-lms-activity-page *::before,
+    .student-lms-activity-page *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+}
+
+.student-lms-activity-page .student-panel-heading .eyebrow,
+.student-lms-activity-page .student-record-count,
+.student-lms-activity-page .student-empty-copy,
+.student-lms-activity-page .student-metric__top,
+.student-lms-activity-page .student-metric > p,
+.student-lms-activity-page .tracker-gauge__caption,
+.student-lms-activity-page .tracker-gauge-disclaimer,
+.student-lms-activity-page .tracker-support-label,
+.student-lms-activity-page .tracker-filter-chip,
+.student-lms-activity-page .tracker-table th,
+.student-lms-activity-page .tracker-table td,
+.student-lms-activity-page .tracker-status-pill,
+.student-lms-activity-page .tracker-pagination,
+.student-lms-activity-page .tracker-pagination a,
+.student-lms-activity-page .tracker-search-form input:not([type="hidden"]),
+.student-lms-activity-page .student-primary-button,
+.student-lms-activity-page .student-secondary-button,
+.student-lms-activity-page .tracker-insight-card p,
+.student-lms-activity-page .tracker-course-rate__heading span,
+.student-lms-activity-page .tracker-dialog-dates dt,
+.student-lms-activity-page .lms-last-updated,
+.student-lms-activity-page .lms-sync-banner span,
+.student-lms-activity-page .lms-sync-banner small,
+.student-lms-activity-page .lms-chart-axis-label,
+.student-lms-activity-page .lms-chart-axis-title,
+.student-lms-activity-page .lms-chart-average-label,
+.student-lms-activity-page .lms-chart-legend,
+.student-lms-activity-page .lms-heatmap-legend,
+.student-lms-activity-page .lms-chart-summary,
+.student-lms-activity-page .lms-calendar-day-labels,
+.student-lms-activity-page .lms-calendar-month,
+.student-lms-activity-page .lms-course-last-active,
+.student-lms-activity-page .lms-inactive-badge,
+.student-lms-activity-page .lms-dialog-note,
+.student-lms-activity-page .lms-gauge-explanation {
+    font-size: 13px;
+}
+
+.student-lms-activity-page .lms-gauge-explanation {
+    color: var(--tracker-muted);
+}

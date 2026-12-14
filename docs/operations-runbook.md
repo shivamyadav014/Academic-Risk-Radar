@@ -6,7 +6,7 @@
 2. Copy `.env.example` to `.env`, set unique local-only values for the Django
    and PostgreSQL secrets, and generate a Fernet key for `MFA_ENCRYPTION_KEY`.
 3. Run `docker compose up --build`.
-4. Wait for `http://localhost:8765/readyz/` to return HTTP 200.
+4. Wait for `http://localhost:8000/readyz/` to return HTTP 200.
 5. For a demo dataset, run `docker compose exec web python manage.py seed_demo`.
 6. Sign in at `/login/`. Seeded demo accounts use `demo1234`; do not retain
    those credentials in a shared environment.
@@ -25,10 +25,12 @@ termination, a transactional email provider, and backups. Configure a
 production error-reporting DSN (for example, Sentry) and log ingestion before
 launch; stdout logs are structured JSON. Set `DJANGO_DEBUG`
 to `false`. Do not use SQLite, the console email backend, demo users, or local
-Compose as production services. The Render Blueprint currently describes the
-web service and database; provision and configure Redis, worker, Beat, email,
-and institutional identity/connectors separately before enabling scheduled
-operations. Set a durable Fernet `MFA_ENCRYPTION_KEY` in the secret manager;
+Compose as production services. The Render Blueprint declares the web service,
+database, Redis, worker, and one Beat scheduler; validate the applied
+Blueprint, service health, environment-variable wiring, and plan costs before
+enabling scheduled operations. Configure an SMTP provider and institutional
+identity/connectors separately. Set a durable Fernet `MFA_ENCRYPTION_KEY` in
+the secret manager;
 the application fails during startup if it is absent or malformed.
 Administrators must enroll a TOTP authenticator. For OIDC, configure the
 institution's discovery URL, registered client, and exact callback URL; only
@@ -50,6 +52,24 @@ Gunicorn. The ready check verifies database connectivity; it does not verify
 mail delivery, OIDC callback configuration, or external SIS/LMS availability.
 Moodle request failures are surfaced by the sync command, not treated as a
 successful empty import.
+
+## Same-day risk re-score
+
+Normal scoring creates at most one snapshot per student and model per date.
+After the scoring migration is applied, an authorized operator can explicitly
+append a second same-day snapshot for one registration number:
+
+```sh
+python manage.py rescore_student S-2024-177 --actor operator-name --reason "New source records imported"
+```
+
+The command requires a reason, appends an immutable snapshot, and records the
+old/new snapshot IDs and scores in the audit log. It does not alter prior
+snapshots or automatically resolve existing alerts. Review the student's
+current inputs and any existing alert before using it. Do not reverse the
+scoring migration after same-day duplicate snapshots have been created; the
+original daily uniqueness constraint cannot be restored while duplicates
+remain.
 
 ## Backup and restore
 

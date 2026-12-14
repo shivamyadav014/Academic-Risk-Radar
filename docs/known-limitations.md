@@ -17,8 +17,10 @@ items as complete until the evidence exists.
   present.
 - Transactional email requires SMTP/provider credentials and delivery
   monitoring.
-- Production Redis, worker and Beat need deployment configuration. The local
-  Compose stack is not a high-availability topology.
+- `render.yaml` declares Redis, a Celery worker, and one Beat service, but a
+  Render deployment and its health, environment wiring, sizing, and cost have
+  not been verified. The local Compose stack is not a high-availability
+  topology.
 - The Python 3.12 image and an isolated PostgreSQL 16/Redis Compose stack were
   built and smoke-tested locally. This does not establish production
   availability, backup/restore readiness, or high availability.
@@ -71,6 +73,10 @@ items as complete until the evidence exists.
 
 - Recompute can be queued for one department or the whole institution. Course,
   programme, and semester-specific job filters are not yet available.
+- Enrolment maintenance is available to institution-assigned System
+  Administrators in the application workspace; there is no enrolment API or
+  separate academic-term model. The selected section supplies the term, and
+  the built-in Django admin continues to block student-linked records.
 - The mentor inbox supports filtering by student, risk band, status, and
   false-positive review state, plus bounded bulk acknowledgement and
   resolution. Search, filters, and selected-alert behavior should be included

@@ -4,81 +4,107 @@
 {% block title %}My dashboard | Academic Risk Radar{% endblock %}
 
 {% block content %}
-<div class="student-portal" data-student-id="{{ student_record.pk }}">
+<div class="student-portal student-dashboard" data-student-id="{{ student_record.pk }}">
     <section class="student-welcome" aria-labelledby="student-welcome-title">
         <div>
-            <p class="eyebrow">Your academic workspace</p>
             <h1 id="student-welcome-title">Good morning, {{ student_record.name|default:user.first_name|default:user.username }}.</h1>
             <p class="page-description">A clear view of your learning, with practical next steps when you need them.</p>
         </div>
         <div class="student-welcome__controls">
-            <form method="get" action="{% url 'dashboard' %}" class="student-semester-select">
-                <label for="student-semester">Semester</label>
-                <select id="student-semester" name="semester" onchange="this.form.requestSubmit()">
-                    <option value="">All semesters</option>
-                    {% for semester in student_semesters %}
-                    <option value="{{ semester }}"{% if selected_semester == semester %} selected{% endif %}>{{ semester }}</option>
-                    {% endfor %}
-                </select>
-            </form>
+            <span class="student-dashboard-period-note" aria-label="Dashboard period">
+                {% include 'riskapp/partials/icon.html' with icon_name='calendar' %}
+                <span>Current term</span>
+            </span>
             <a class="student-planner-link" href="{% url 'student_planner' %}">{% include 'riskapp/partials/icon.html' with icon_name='calendar' %}<span>Planner</span></a>
-            <a class="student-icon-link" href="{% url 'notification_inbox' %}" aria-label="Open notifications" title="Notifications">
-                {% include 'riskapp/partials/icon.html' with icon_name='bell' %}
-                {% if unread_notification_count %}<span class="student-notification-dot" aria-label="{{ unread_notification_count }} unread"></span>{% endif %}
-            </a>
-            <span class="student-avatar" aria-label="{{ student_record.name|default:user.username }} profile">{{ student_record.name|default:user.first_name|default:user.username|slice:":1"|upper }}</span>
         </div>
     </section>
 
     <section class="student-metric-grid" aria-label="Your academic indicators">
         <article class="student-metric">
-            <div class="student-metric__top"><span>Recorded average attendance</span><span class="student-metric__icon">{% include 'riskapp/partials/icon.html' with icon_name='chart' %}</span></div>
+            <div class="student-metric__top"><span>Average attendance</span><span class="student-metric__icon">{% include 'riskapp/partials/icon.html' with icon_name='chart' %}</span></div>
             <strong>{% if average_attendance != None %}{{ average_attendance|floatformat:0 }}%{% else %}—{% endif %}</strong>
-            <div class="student-progress"><span style="width: {{ average_attendance|default:0 }}%"></span></div>
-            <p class="student-metric-comparison">{% if student_charts.month_changes.attendance != None %}{% if student_charts.month_changes.attendance > 0 %}+{% endif %}{{ student_charts.month_changes.attendance|floatformat:1 }} pp latest month vs previous month{% else %}Previous-month comparison unavailable{% endif %}</p>
+            <div class="student-progress"><span{% if average_attendance != None %} style="width: {{ average_attendance }}%"{% endif %}></span></div>
+            {% if student_charts.month_changes.attendance != None %}<p class="student-metric-comparison">{% if student_charts.month_changes.attendance > 0 %}+{% endif %}{{ student_charts.month_changes.attendance|floatformat:1 }} pp latest month vs previous month</p>{% endif %}
             <a href="{% url 'student_attendance' %}">View attendance <span aria-hidden="true">&rarr;</span></a>
         </article>
         <article class="student-metric">
-            <div class="student-metric__top"><span>Recorded average internal marks</span><span class="student-metric__icon">{% include 'riskapp/partials/icon.html' with icon_name='book' %}</span></div>
+            <div class="student-metric__top"><span>Average across all assessments</span><span class="student-metric__icon">{% include 'riskapp/partials/icon.html' with icon_name='book' %}</span></div>
             <strong>{% if average_assessment != None %}{{ average_assessment|floatformat:0 }}%{% else %}—{% endif %}</strong>
-            <div class="student-progress student-progress--blue"><span style="width: {{ average_assessment|default:0 }}%"></span></div>
-            <p class="student-metric-comparison">{% if student_charts.month_changes.assessment != None %}{% if student_charts.month_changes.assessment > 0 %}+{% endif %}{{ student_charts.month_changes.assessment|floatformat:1 }} pp latest month vs previous month{% else %}Previous-month comparison unavailable{% endif %}</p>
+            <div class="student-progress student-progress--blue"><span{% if average_assessment != None %} style="width: {{ average_assessment }}%"{% endif %}></span></div>
+            {% if student_charts.month_changes.assessment != None %}<p class="student-metric-comparison">{% if student_charts.month_changes.assessment > 0 %}+{% endif %}{{ student_charts.month_changes.assessment|floatformat:1 }} pp latest month vs previous month</p>{% endif %}
             <a href="{% url 'student_assessments' %}">View assessments <span aria-hidden="true">&rarr;</span></a>
         </article>
         <article class="student-metric">
             <div class="student-metric__top"><span>Assignment completion</span><span class="student-metric__icon">{% include 'riskapp/partials/icon.html' with icon_name='check' %}</span></div>
             <strong>{% if assignment_completion_rate != None %}{{ assignment_completion_rate|floatformat:0 }}%{% else %}—{% endif %}</strong>
-            <div class="student-progress student-progress--amber"><span style="width: {{ assignment_completion_rate|default:0 }}%"></span></div>
-            <p class="student-metric-comparison">{% if student_charts.month_changes.assignments != None %}{% if student_charts.month_changes.assignments > 0 %}+{% endif %}{{ student_charts.month_changes.assignments|floatformat:1 }} pp vs previous month{% else %}Previous-month comparison unavailable{% endif %}</p>
+            <div class="student-progress student-progress--amber"><span{% if assignment_completion_rate != None %} style="width: {{ assignment_completion_rate }}%"{% endif %}></span></div>
+            {% if student_charts.month_changes.assignments != None %}<p class="student-metric-comparison">{% if student_charts.month_changes.assignments > 0 %}+{% endif %}{{ student_charts.month_changes.assignments|floatformat:1 }} pp vs previous month</p>{% endif %}
             <a href="{% url 'student_assignments' %}">View assignments <span aria-hidden="true">&rarr;</span></a>
         </article>
         <article class="student-metric">
-            <div class="student-metric__top"><span>LMS activity days</span><span class="student-metric__icon">{% include 'riskapp/partials/icon.html' with icon_name='layers' %}</span></div>
-            <strong>{{ lms_summary.active_days|default:0 }} <small>days</small></strong>
-            <p>{{ lms_summary.logins|default:0 }} logins, {{ lms_summary.resource_views|default:0 }} resource views recorded</p>
-            <p class="student-metric-comparison">{% if student_charts.month_changes.lms != None %}{% if student_charts.month_changes.lms > 0 %}+{% endif %}{{ student_charts.month_changes.lms|floatformat:0 }} actions vs previous month{% else %}Previous-month comparison unavailable{% endif %}</p>
+            <div class="student-metric__top"><span>Active days (term)</span><span class="student-metric__icon">{% include 'riskapp/partials/icon.html' with icon_name='layers' %}</span></div>
+            <strong>{{ lms_summary.active_days_term }} <small>days</small></strong>
+            <p>{{ lms_summary.logins }} logins, {{ lms_summary.views }} resource views recorded</p>
+            {% if student_charts.month_changes.lms != None %}<p class="student-metric-comparison">{% if student_charts.month_changes.lms > 0 %}+{% endif %}{{ student_charts.month_changes.lms|floatformat:0 }} actions vs previous month</p>{% endif %}
             <a href="{% url 'student_lms' %}">View LMS activity <span aria-hidden="true">&rarr;</span></a>
         </article>
     </section>
 
+    {% if student_data_stale_sources %}
+    <aside class="student-dashboard-data-notice" role="status" data-dashboard-data-notice>
+        <div>
+            <strong>Some of your recorded information may be out of date.</strong>
+            {% for source in student_data_stale_sources %}
+            <span>Latest {{ source.label }} record: {{ source.date|date:'M j, Y' }}.</span>
+            {% endfor %}
+            <span>If a record is missing, your instructor or mentor can help check the data sync.</span>
+        </div>
+        <button type="button" class="student-secondary-button" data-dismiss-dashboard-notice
+                aria-label="Dismiss data freshness notice">Dismiss</button>
+    </aside>
+    {% endif %}
+
     <section class="student-main-grid" aria-label="Academic health and mentoring">
         <article class="student-health-panel">
             <div class="student-panel-heading">
-                <div><p class="eyebrow">A snapshot, not a label</p><h2>Academic health summary</h2></div>
-                {% if student_snapshot %}<span class="student-status student-status--{{ student_snapshot.band }}">{{ student_snapshot.band|title }} support signal</span>{% endif %}
+                <div><h2>Academic health summary</h2></div>
+                {% if student_snapshot.status == 'insufficient_data' %}
+                <span class="student-status student-status--insufficient">Insufficient Data</span>
+                {% elif student_snapshot %}
+                <span class="student-status student-status--{{ student_snapshot.band }}">{{ student_snapshot.band|title }} support signal</span>
+                {% endif %}
             </div>
             {% if student_snapshot %}
             <div class="student-health-content">
-                <div class="student-gauge" style="--risk-score: {{ student_snapshot.score|floatformat:0 }}" role="img" aria-label="Your academic indicator score is {{ student_snapshot.score|floatformat:0 }} out of 100">
-                    <div class="student-gauge__inner"><strong>{{ student_snapshot.score|floatformat:0 }}</strong><span>out of 100</span></div>
+                <div class="student-gauge" style="--risk-score: {% if student_snapshot.status == 'insufficient_data' %}0{% else %}{{ student_snapshot.score|floatformat:1 }}{% endif %}" role="img" aria-label="{% if student_snapshot.status == 'insufficient_data' %}Insufficient data for a current indicator score{% else %}Your academic indicator score is {{ student_snapshot.score|floatformat:1 }} out of 100{% endif %}">
+                    <div class="student-gauge__inner"><strong>{% if student_snapshot.status == 'insufficient_data' %}Insufficient Data{% else %}{{ student_snapshot.score|floatformat:1 }}{% endif %}</strong>{% if student_snapshot.status != 'insufficient_data' %}<span>out of 100</span>{% endif %}</div>
                 </div>
                 <div class="student-health-copy">
-                    <h3>{% if student_snapshot.band == 'low' %}You’re building steady momentum{% elif student_snapshot.band == 'watch' %}A few small steps can help{% elif student_snapshot.band == 'elevated' %}Let’s make a support plan{% else %}You deserve timely support{% endif %}</h3>
-                    <p>You’re making progress. A few improvements in attendance and assignment submission can strengthen your academic performance.</p>
+                    <h3>{% if student_snapshot.status == 'insufficient_data' %}Insufficient data for a current indicator{% elif student_snapshot.band == 'low' %}You’re building steady momentum{% elif student_snapshot.band == 'watch' %}A few small steps can help{% elif student_snapshot.band == 'elevated' %}Let’s make a support plan{% else %}You deserve timely support{% endif %}</h3>
+                    <p>{% if student_snapshot.status == 'insufficient_data' %}There is not enough valid recent data for a current risk score. An older High-risk snapshot is shown only in history, not as the current result.{% elif student_snapshot.band == 'high' %}Your current indicator is High. You deserve timely support; consider contacting your mentor or support team.{% elif student_snapshot.band == 'elevated' %}Your current indicator suggests that a practical support plan may be useful. Your mentor can help you choose a manageable next step.{% elif student_snapshot.band == 'watch' %}Your current indicator suggests that a small, manageable step may help. Support is available if you would like it.{% else %}Your current indicator is Low. Keep using the learning routines and support that work well for you.{% endif %}</p>
+                    {% if student_snapshot.status == 'insufficient_data' and student_historical_snapshot %}
+                    {% with window=student_historical_snapshot.contributing_factors.source_window %}
+                    <p>Historical scored result: {{ student_historical_snapshot.band|title }} ({{ student_historical_snapshot.score|floatformat:1 }}) on {{ student_historical_snapshot.score_date|date:'M j, Y' }}. {% if window.start and window.end %}Its scoring window was {{ window.start }} to {{ window.end }}.{% else %}Its scoring window was not recorded.{% endif %}</p>
+                    {% endwith %}
+                    {% endif %}
                     <p class="student-updated">Last updated {{ student_snapshot.computed_at|date:'M j, Y' }}</p>
                     <a class="button student-primary-button" href="{% url 'student_risk_analysis' %}">Explore my risk analysis</a>
                 </div>
             </div>
+            {% if student_risk_quality.notice %}
+            <aside class="student-risk-quality-notice" role="status" data-risk-quality-notice>
+                <strong>Your risk indicator uses limited or out-of-date evidence.</strong>
+                <span>Stored score computed {{ student_risk_quality.computed_at_label }}. It uses the last 30 days of records; the cards above summarize the current term.</span>
+                <ul>
+                    {% for factor in student_risk_quality.factors %}
+                    <li>{{ factor.label }}: {{ factor.source_record_count }} source record{{ factor.source_record_count|pluralize }}; latest source {{ factor.latest_source_label }}.</li>
+                    {% empty %}
+                    <li>Source records may not reflect your recent work.</li>
+                    {% endfor %}
+                </ul>
+                <a class="student-text-link" href="{% url 'student_risk_analysis' %}">Review risk details</a>
+            </aside>
+            {% endif %}
             {% else %}
             <div class="student-empty"><span class="student-empty__icon">{% include 'riskapp/partials/icon.html' with icon_name='chart' %}</span><div><h3>Your overview is getting ready</h3><p>When academic records are available, your personal summary and next steps will appear here.</p></div></div>
             {% endif %}
@@ -86,11 +112,11 @@
         </article>
 
         <article class="student-mentor-panel">
-            <div class="student-panel-heading"><div><p class="eyebrow">Here to help</p><h2>Your mentor</h2></div><span class="student-mentor-icon">{% include 'riskapp/partials/icon.html' with icon_name='users' %}</span></div>
+            <div class="student-panel-heading"><div><h2>Your mentor</h2></div><span class="student-mentor-icon">{% include 'riskapp/partials/icon.html' with icon_name='users' %}</span></div>
             {% if student_record.mentor %}
-            <div class="student-mentor-profile"><span class="student-mentor-avatar">{{ student_record.mentor.name|slice:":1"|upper }}</span><div><h3>{{ student_record.mentor.name }}</h3><p>Faculty mentor{% if student_record.mentor.department %} · {{ student_record.mentor.department }}{% endif %}</p></div></div>
+            <div class="student-mentor-profile"><span class="student-mentor-avatar">{{ student_mentor_initials }}</span><div><h3>{{ student_record.mentor.name }}</h3><p>Faculty mentor{% if student_record.mentor.department %} · {{ student_record.mentor.department }}{% endif %}</p></div></div>
             <a class="student-mentor-email" href="mailto:{{ student_record.mentor.email }}">{{ student_record.mentor.email }}</a>
-            {% if follow_up_items %}<div class="student-next-session"><span>My mentorship activity · Next check-in</span><strong>{{ follow_up_items.0.follow_up_due_at|date:'M j, Y · g:i A' }}</strong>{% if follow_up_items.0.summary %}<span>{{ follow_up_items.0.summary }}</span>{% endif %}</div>{% endif %}
+            {% if student_dashboard_next_session %}<div class="student-next-session"><span>{{ student_dashboard_next_session.label }}</span><strong>{{ student_dashboard_next_session.date|date:'M j, Y' }}</strong></div>{% else %}<div class="student-next-session"><span>No sessions scheduled.</span></div>{% endif %}
             {% if open_chat_request %}<p class="student-request-open" role="status">Your session request is with your mentor.</p>{% else %}
             <form method="post" action="{% url 'request_mentor_chat' %}" class="student-chat-request student-mentor-request">
                 {% csrf_token %}<label class="sr-only" for="student-mentor-message">Optional note for your mentor</label>
@@ -106,47 +132,57 @@
         </article>
     </section>
 
-    <section class="student-chart-grid" aria-label="Your academic performance charts">
-        {% if student_charts.has_attendance %}{% include 'riskapp/partials/chart_card.html' with chart_id='student-attendance-trend' chart_title='Attendance trend' chart_description='Your attendance and assessment percentages over the last six months.' chart_data=student_charts.attendance chart_headers=student_chart_headers.attendance chart_rows=student_charts.attendance_rows table_caption='Your six-month attendance and assessment trend' %}{% else %}<article class="student-factor-panel"><h2>Attendance trend</h2><p class="student-empty-copy">Monthly attendance history will appear when more records are available.</p></article>{% endif %}
+    <section class="student-chart-grid" aria-label="Your academic performance and risk score charts">
+        {% if student_charts.has_risk_scores %}{% include 'riskapp/partials/chart_card.html' with chart_id='student-risk-score-history' chart_title='Risk score history' chart_description='Your latest stored risk score for each day over the last six months. This is a support indicator, not a grade.' chart_data=student_charts.risk_scores chart_headers=student_chart_headers.risk_scores chart_rows=student_charts.risk_score_rows table_caption='Daily risk score history for the last six months' %}{% else %}<article class="student-factor-panel"><h2>Risk score history</h2><p class="student-empty-copy">Risk score history will appear after your first risk assessment.</p></article>{% endif %}
+        {% if student_charts.has_attendance %}{% include 'riskapp/partials/chart_card.html' with chart_id='student-attendance-trend' chart_title='Attendance and internal marks' chart_description='Your attendance and internal marks percentages over the last six months.' chart_data=student_charts.attendance chart_headers=student_chart_headers.attendance chart_rows=student_charts.attendance_rows table_caption='Your six-month attendance and internal marks trend' %}{% else %}<article class="student-factor-panel"><h2>Attendance and internal marks</h2><p class="student-empty-copy">Monthly attendance and internal marks history will appear when more records are available.</p></article>{% endif %}
         {% if student_charts.has_assessments %}{% include 'riskapp/partials/chart_card.html' with chart_id='student-subject-marks' chart_title='Internal marks by subject' chart_description='Your average internal assessment percentage in each course.' chart_data=student_charts.assessments chart_headers=student_chart_headers.assessments chart_rows=student_charts.assessment_rows table_caption='Average internal marks by course' %}{% else %}<article class="student-factor-panel"><h2>Internal marks by subject</h2><p class="student-empty-copy">Subject results will appear when assessments are published.</p></article>{% endif %}
         {% if student_charts.has_assignments %}{% include 'riskapp/partials/chart_card.html' with chart_id='student-assignment-history' chart_title='Assignment history' chart_description='Assignments submitted and not submitted by due month.' chart_data=student_charts.assignments chart_headers=student_chart_headers.assignments chart_rows=student_charts.assignment_rows table_caption='Monthly assignment submission history' %}{% else %}<article class="student-factor-panel"><h2>Assignment history</h2><p class="student-empty-copy">Assignment submission history will appear when assignments are recorded.</p></article>{% endif %}
         {% if student_charts.has_lms %}{% include 'riskapp/partials/chart_card.html' with chart_id='student-lms-activity' chart_title='LMS activity' chart_description='Your platform logins and resource views by month.' chart_data=student_charts.lms chart_headers=student_chart_headers.lms chart_rows=student_charts.lms_rows table_caption='Monthly LMS engagement activity' %}{% else %}<article class="student-factor-panel"><h2>LMS activity</h2><p class="student-empty-copy">Learning-platform activity will appear when your institution syncs it.</p></article>{% endif %}
         {% if student_charts.has_performance %}{% include 'riskapp/partials/chart_card.html' with chart_id='student-performance-trend' chart_title='Academic performance trend' chart_description='Mean of recorded attendance and internal assessment percentages. This is not a risk score.' chart_data=student_charts.performance chart_headers=student_chart_headers.performance chart_rows=student_charts.performance_rows table_caption='Academic performance trend from recorded attendance and assessment data' %}{% else %}<article class="student-factor-panel"><h2>Academic performance trend</h2><p class="student-empty-copy">Your trend will appear when attendance or assessment records are available.</p></article>{% endif %}
         <article class="student-factor-panel">
-            <div class="student-panel-heading"><div><p class="eyebrow">Understand the signal</p><h2>What contributes</h2></div></div>
-            <p class="student-factor-intro">Contribution points explain the indicator; observed percentage is your recorded performance. They are different measures.</p>
+            <div class="student-panel-heading"><div><h2>Recent indicator inputs (last 30 days up to {{ student_snapshot.score_date|date:'M j, Y' }})</h2></div></div>
+            {% if student_snapshot.status == 'insufficient_data' %}
+            <p class="student-factor-intro">The current evaluation is Insufficient Data. There is not enough valid recent data for a current score; earlier scores are historical only.</p>
+            <p>Available factor coverage: {{ student_snapshot.contributing_factors.coverage_summary.available_factor_count }} of {{ student_snapshot.contributing_factors.coverage_summary.enabled_factor_count }} enabled factors; {% widthratio student_snapshot.contributing_factors.coverage_summary.configured_weight_coverage 1 100 %}% configured-weight coverage.</p>
+            {% else %}
+            <p class="student-factor-intro">These use only your last 30 days of records, so they can differ from the term totals above.</p>
+            <p>Factor coverage: {{ student_snapshot.contributing_factors.coverage_summary.available_factor_count }} of {{ student_snapshot.contributing_factors.coverage_summary.enabled_factor_count }} enabled factors; {% widthratio student_snapshot.contributing_factors.coverage_summary.configured_weight_coverage 1 100 %}% configured-weight coverage.</p>
             {% for factor in student_snapshot.contributing_factors.ranked %}
             <div class="student-factor-row">
-                <div class="student-factor-row__heading"><strong>{{ factor.name|title }}</strong><span>{{ factor.weighted_contribution|floatformat:1 }} contribution points</span></div>
-                <div class="student-progress student-progress--factor"><span style="width: {{ factor.weighted_contribution|default:0 }}%"></span></div>
-                <p>Observed performance: {% if factor.observed_value != None %}{{ factor.observed_value|floatformat:0 }}%{% else %}not available{% endif %} · {{ factor.source_record_count }} source records</p>
+                <div class="student-factor-row__heading"><strong>{{ factor.name|risk_factor_label }}</strong><span>Contribution to your indicator: {{ factor.weighted_contribution|floatformat:1 }} points</span></div>
+                <div class="student-progress student-progress--factor"><span style="width: {{ factor.weighted_contribution }}%"></span></div>
+                <p>Observed input: {% if factor.observed_value != None %}{{ factor.observed_value|floatformat:0 }}%{% else %}not available{% endif %} · {{ factor.source_record_count }} source record{{ factor.source_record_count|pluralize }}</p>
+                <p>Configured weight {% widthratio factor.configured_weight 1 100 %}%; effective normalized weight {% widthratio factor.effective_weight 1 100 %}%.</p>
             </div>
             {% empty %}<p class="student-empty-copy">Factor details will appear with your next explained assessment.</p>{% endfor %}
+            {% endif %}
         </article>
     </section>
 
     <section class="student-lower-grid" aria-label="Next steps and recent updates">
         <article class="student-actions-panel">
-            <div class="student-panel-heading"><div><p class="eyebrow">Small steps, real progress</p><h2>Recommended actions</h2></div><a class="student-text-link" href="{% url 'student_recommendations' %}">View all <span aria-hidden="true">&rarr;</span></a></div>
-            {% for item in support_actions|slice:":3" %}
-            <div class="student-action-row{% if item.completed %} is-complete{% endif %}" data-recommendation="{{ item.key }}">
-                <span class="student-action-check">{% include 'riskapp/partials/icon.html' with icon_name='check' %}</span>
-                <div><strong>{{ item.factor|title }}</strong><p>{{ item.action }}</p><span class="student-action-deadline">Suggested by {{ item.deadline|date:'M j' }}</span></div>
+            <div class="student-panel-heading"><div><h2>Recommended actions</h2></div><a class="student-text-link" href="{% url 'student_recommendations' %}">View all <span aria-hidden="true">&rarr;</span></a></div>
+            {% for item in support_actions %}
+            <div class="student-action-row{% if item.completed %} is-complete{% endif %}" data-recommendation="{{ item.key }}" data-action-status="{{ item.status }}">
+                <span class="student-action-check student-action-check--{{ item.status }}">{% include 'riskapp/partials/icon.html' with icon_name=item.status_icon %}</span>
+                <div><strong>{{ item.factor }}</strong><p>{{ item.advice }}</p><span class="student-action-status student-action-status--{{ item.status }}">{{ item.status_label }}</span>{% if item.status == 'done' and item.completed_at_label %}<span class="student-action-deadline">Completed on {{ item.completed_at_label }}</span>{% elif item.status == 'todo' or item.status == 'in_progress' %}{% if item.stored_due_date %}<span class="student-action-deadline">Try to finish by {{ item.stored_due_date|date:'M j, Y' }}</span>{% endif %}{% endif %}</div>
                 <form method="post" action="{% url 'complete_student_action' item.key %}" class="student-action-form">
                     {% csrf_token %}<input type="hidden" name="completed" value="{% if item.completed %}false{% else %}true{% endif %}"><input type="hidden" name="return_to" value="dashboard">
-                    <button class="student-action-toggle" type="submit" aria-pressed="{{ item.completed|yesno:'true,false' }}">{% if item.completed %}Completed{% else %}Mark complete{% endif %}</button>
+                    <button class="student-action-toggle" type="submit" aria-pressed="{{ item.completed|yesno:'true,false' }}">{% if item.completed %}Reopen{% else %}Mark complete{% endif %}</button>
                 </form>
             </div>
             {% empty %}<p class="student-empty-copy">You’re all caught up. New suggestions will show here when useful.</p>{% endfor %}
         </article>
         <article class="student-updates-panel">
-            <div class="student-panel-heading"><div><p class="eyebrow">Recent activity</p><h2>Your support updates</h2></div><a class="student-text-link" href="{% url 'student_profile' %}">Full profile <span aria-hidden="true">&rarr;</span></a></div>
+            <div class="student-panel-heading"><h2>Recent activity</h2><a class="student-text-link" href="{% url 'student_progress' %}">View all <span aria-hidden="true">&rarr;</span></a></div>
             <ol class="student-activity-list">
-                {% for record in student_attendance_records %}<li><span class="student-activity-icon">{% include 'riskapp/partials/icon.html' with icon_name='chart' %}</span><div><strong>Attendance recorded</strong><p>{{ record.course.code }} · {{ record.attended }} / {{ record.total }} · {{ record.percentage|floatformat:0 }}%</p></div><time datetime="{{ record.recorded_on|date:'c' }}">{{ record.recorded_on|date:'M j' }}</time></li>{% endfor %}
-                {% for record in student_assessment_records %}<li><span class="student-activity-icon student-activity-icon--blue">{% include 'riskapp/partials/icon.html' with icon_name='book' %}</span><div><strong>Assessment published</strong><p>{{ record.course.code }} · {{ record.assessment_name }}</p></div><time datetime="{{ record.recorded_on|date:'c' }}">{{ record.recorded_on|date:'M j' }}</time></li>{% endfor %}
-                {% for record in student_assignment_records %}<li><span class="student-activity-icon student-activity-icon--amber">{% include 'riskapp/partials/icon.html' with icon_name='check' %}</span><div><strong>Assignment {% if record.submitted %}submitted{% else %}due{% endif %}</strong><p>{{ record.assignment_name }}</p></div><time>{% if record.submitted_on %}{{ record.submitted_on|date:'M j' }}{% else %}{{ record.due_date|date:'M j' }}{% endif %}</time></li>{% endfor %}
-                {% for record in student_lms_records %}<li><span class="student-activity-icon">{% include 'riskapp/partials/icon.html' with icon_name='layers' %}</span><div><strong>LMS activity updated</strong><p>{{ record.login_count }} logins · {{ record.resource_views }} resources</p></div><time datetime="{{ record.activity_date|date:'c' }}">{{ record.activity_date|date:'M j' }}</time></li>{% endfor %}
-                {% if not student_attendance_records and not student_assessment_records and not student_assignment_records and not student_lms_records %}<li class="student-empty-copy">Your recent academic activity will appear here.</li>{% endif %}
+                {% for item in student_recent_activity %}
+                <li class="student-activity-item">
+                    <span class="student-activity-icon student-activity-icon--{{ item.kind }}">{% include 'riskapp/partials/icon.html' with icon_name=item.icon %}</span>
+                    <div><strong>{{ item.title }}</strong><p>{{ item.detail }}</p></div>
+                    <time datetime="{{ item.date_iso }}">{{ item.date|date:'M j' }}</time>
+                </li>
+                {% empty %}<li class="student-empty-copy">Your recent academic activity will appear here.</li>{% endfor %}
             </ol>
         </article>
     </section>

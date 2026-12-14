@@ -1,0 +1,191 @@
+{% load static %}
+<div class="mentoring-page-content">
+    <div class="mentoring-columns">
+        <div class="mentoring-primary-column">
+            <section class="student-detail-panel mentoring-card" aria-labelledby="mentoring-mentor-title">
+                <div class="student-panel-heading">
+                    <div><h2 id="mentoring-mentor-title">Your mentor</h2></div>
+                </div>
+                {% if mentor %}
+                <div class="mentoring-person">
+                    <span class="mentoring-avatar" aria-hidden="true">{{ mentor.initials }}</span>
+                    <div>
+                        <h3>{{ mentor.name }}</h3>
+                        <p>{{ mentor.role }}{% if mentor.department %} · {{ mentor.department }}{% endif %}</p>
+                    </div>
+                </div>
+                {% if mentor.email %}<a class="mentoring-email" href="mailto:{{ mentor.email }}">{{ mentor.email }}</a>{% endif %}
+                {% if mentor.office_hours %}<p class="mentoring-meta"><strong>Office hours:</strong> {{ mentor.office_hours }}</p>{% endif %}
+                {% else %}
+                <p class="mentoring-empty-copy">A mentor has not been assigned yet. Your institution can help connect you with one.</p>
+                {% endif %}
+            </section>
+
+            {% if mentor %}
+                {% if open_request %}
+                <section class="student-detail-panel mentoring-card mentoring-request-card" aria-labelledby="mentoring-request-title">
+                    <div class="student-panel-heading">
+                        <div><h2 id="mentoring-request-title">Your mentoring request</h2></div>
+                        <span class="mentoring-status mentoring-status--{{ open_request.status }}">{{ open_request.status_label }}</span>
+                    </div>
+                    <p class="mentoring-request-date">Requested on <time datetime="{{ open_request.created_local|date:'Y-m-d' }}">{{ open_request.created_local|date:'F j, Y' }}</time>. Waiting {{ open_request.waiting_days }} day{{ open_request.waiting_days|pluralize }}.</p>
+                    <dl class="mentoring-request-details">
+                        <div><dt>Mentor</dt><dd>{{ open_request.mentor_name }}</dd></div>
+                        {% if open_request.reason_label %}<div><dt>Reason</dt><dd>{{ open_request.reason_label }}</dd></div>{% endif %}
+                        {% if open_request.preferred_time_label %}<div><dt>Preferred time</dt><dd>{{ open_request.preferred_time_label }}</dd></div>{% endif %}
+                        <div class="mentoring-request-note"><dt>Your note</dt><dd>{% if open_request.message %}{{ open_request.message }}{% else %}No note added.{% endif %}</dd></div>
+                    </dl>
+
+                    <aside class="mentoring-already-open" role="status">
+                        You already have an open request from {{ open_request.created_local|date:'F j, Y' }}.
+                    </aside>
+                    {% if open_request.show_waiting_notice %}
+                    <p class="mentoring-waiting-note">Your mentor has not replied yet. You can send a reminder or contact support.</p>
+                    <a class="mentoring-text-link" href="{% url 'student_support' %}">Contact support</a>
+                    <div class="mentoring-request-actions">
+                        <form method="post" action="{% url 'student_mentoring_reminder' open_request.id %}" data-mentoring-async>
+                            {% csrf_token %}
+                            <button class="student-secondary-button" type="submit" {% if not open_request.can_remind %}disabled{% endif %}>Send reminder</button>
+                        </form>
+                        {% if not open_request.can_remind %}
+                        <p class="mentoring-reminder-limit">Another reminder is available after {{ open_request.reminder_available_at|date:'F j, Y' }}.</p>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+
+                    <details class="mentoring-update-note">
+                        <summary>Update my note</summary>
+                        <form method="post" action="{% url 'student_mentoring_note' open_request.id %}" data-mentoring-async>
+                            {% csrf_token %}
+                            <label for="mentoring-updated-note">Your note (up to 500 characters)</label>
+                            <textarea id="mentoring-updated-note" name="message" maxlength="500">{{ open_request.message }}</textarea>
+                            <button class="student-primary-button" type="submit">Save note</button>
+                        </form>
+                    </details>
+
+                    <div class="mentoring-request-actions">
+                        <button class="mentoring-text-button" type="button" data-open-cancel-dialog>Cancel request</button>
+                    </div>
+                </section>
+
+                <dialog class="mentoring-dialog" id="mentoring-cancel-dialog" aria-labelledby="mentoring-cancel-title" aria-describedby="mentoring-cancel-copy">
+                    <div class="mentoring-dialog-heading">
+                        <h2 id="mentoring-cancel-title">Cancel this request?</h2>
+                        <button class="mentoring-dialog-close" type="button" data-close-dialog aria-label="Close dialog">×</button>
+                    </div>
+                    <p id="mentoring-cancel-copy">Your mentor will be notified that you cancelled the request. You can request support again later.</p>
+                    <div class="mentoring-dialog-actions">
+                        <button class="student-secondary-button" type="button" data-close-dialog>Keep request</button>
+                        <form method="post" action="{% url 'student_mentoring_cancel' open_request.id %}" data-mentoring-async>
+                            {% csrf_token %}
+                            <button class="student-primary-button" type="submit">Confirm cancellation</button>
+                        </form>
+                    </div>
+                </dialog>
+                {% else %}
+                <section class="student-detail-panel mentoring-card" aria-labelledby="mentoring-form-title">
+                    <div class="student-panel-heading">
+                        <div><h2 id="mentoring-form-title">Request a session</h2></div>
+                    </div>
+                    <form class="mentoring-request-form" method="post" action="{% url 'student_mentoring_request' %}" data-mentoring-async>
+                        {% csrf_token %}
+                        <label for="mentoring-reason">What would you like to discuss?</label>
+                        <select id="mentoring-reason" name="reason">
+                            <option value="">Choose a reason (optional)</option>
+                            {% for value, label in reason_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                        </select>
+                        <label for="mentoring-preferred-time">Preferred time</label>
+                        <select id="mentoring-preferred-time" name="preferred_time">
+                            <option value="">No preference</option>
+                            {% for value, label in preferred_time_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                        </select>
+                        <label for="mentoring-request-note">Note for your mentor <span>(optional, up to 500 characters)</span></label>
+                        <textarea id="mentoring-request-note" name="message" maxlength="500" rows="4"></textarea>
+                        <button class="student-primary-button" type="submit">Send request</button>
+                    </form>
+                </section>
+                {% endif %}
+            {% endif %}
+        </div>
+
+        <div class="mentoring-sessions-column">
+            <section class="student-detail-panel mentoring-card" aria-labelledby="mentoring-upcoming-title">
+                <div class="student-panel-heading">
+                    <div><h2 id="mentoring-upcoming-title">Upcoming sessions</h2></div>
+                </div>
+                {% if next_session %}
+                <p class="mentoring-next-session" role="status">
+                    {% if next_session_days == 0 %}Your next session is today.{% else %}Next session in {{ next_session_days }} day{{ next_session_days|pluralize }}.{% endif %}
+                </p>
+                {% endif %}
+                <ol class="mentoring-session-list">
+                    {% for session in upcoming_sessions %}
+                    <li>
+                        <div class="mentoring-session-heading">
+                            <strong>{{ session.type_label }}</strong>
+                            <span class="mentoring-session-status">{{ session.status_label }}</span>
+                        </div>
+                        <p class="mentoring-session-date">Session date: <time datetime="{{ session.date_iso }}">{{ session.date|date:'F j, Y' }}</time></p>
+                        {% if session.follow_up_pending %}<p class="mentoring-follow-up-date">Follow-up by <time datetime="{{ session.follow_up_date_iso }}">{{ session.follow_up_date|date:'F j, Y' }}</time></p>{% endif %}
+                        {% if session.summary %}<p>{{ session.summary|truncatechars:150 }}</p>{% endif %}
+                    </li>
+                    {% empty %}
+                    <li class="mentoring-empty-copy">No upcoming sessions are scheduled yet.</li>
+                    {% endfor %}
+                </ol>
+            </section>
+
+            <section class="student-detail-panel mentoring-card" aria-labelledby="mentoring-past-title">
+                <div class="student-panel-heading">
+                    <div><h2 id="mentoring-past-title">Past sessions</h2></div>
+                </div>
+                <ol class="mentoring-session-list">
+                    {% for session in past_sessions %}
+                    <li>
+                        <div class="mentoring-session-heading">
+                            <strong>{{ session.type_label }}</strong>
+                            <span class="mentoring-session-status">{{ session.status_label }}</span>
+                        </div>
+                        <p class="mentoring-session-date">Session date: <time datetime="{{ session.date_iso }}">{{ session.date|date:'F j, Y' }}</time></p>
+                        <button class="mentoring-text-button mentoring-session-details" type="button"
+                                data-open-session-dialog
+                                data-session-type="{{ session.type_label }}"
+                                data-session-mentor="{{ session.mentor_name }}"
+                                data-session-date="{{ session.date|date:'F j, Y' }}"
+                                data-session-follow-up="{{ session.follow_up_display_date|date:'F j, Y' }}"
+                                data-session-follow-up-label="{{ session.follow_up_display_label }}"
+                                data-session-status="{{ session.status_label }}"
+                                data-session-summary="{{ session.summary }}">View session summary</button>
+                        {% if session.follow_up_display_date %}<p class="mentoring-follow-up-date">{{ session.follow_up_display_label }} <time datetime="{{ session.follow_up_display_date_iso }}">{{ session.follow_up_display_date|date:'F j, Y' }}</time></p>{% endif %}
+                    </li>
+                    {% empty %}
+                    <li class="mentoring-empty-copy">No past sessions are recorded yet.</li>
+                    {% endfor %}
+                </ol>
+            </section>
+            {% if not upcoming_sessions and not past_sessions %}
+            <p class="mentoring-empty-copy mentoring-all-empty">No sessions are recorded yet. Sessions arranged with your mentor will appear here.</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <dialog class="mentoring-dialog" id="mentoring-session-dialog" aria-labelledby="mentoring-session-dialog-title">
+        <div class="mentoring-dialog-heading">
+            <h2 id="mentoring-session-dialog-title" data-session-dialog-title>Session summary</h2>
+            <button class="mentoring-dialog-close" type="button" data-close-dialog aria-label="Close dialog">×</button>
+        </div>
+        <dl class="mentoring-request-details">
+            <div><dt>Mentor</dt><dd data-session-dialog-mentor>—</dd></div>
+            <div><dt>Session type</dt><dd data-session-dialog-type>—</dd></div>
+            <div><dt>Session date</dt><dd data-session-dialog-date>—</dd></div>
+            <div data-session-dialog-follow-up-row hidden><dt data-session-dialog-follow-up-label>Follow-up</dt><dd data-session-dialog-follow-up>—</dd></div>
+            <div><dt>Status</dt><dd data-session-dialog-status>—</dd></div>
+        </dl>
+        <section class="mentoring-session-summary" aria-labelledby="mentoring-session-summary-title">
+            <h3 id="mentoring-session-summary-title">Summary shared with you</h3>
+            <p data-session-dialog-summary>No summary was recorded.</p>
+        </section>
+    </dialog>
+    <div class="mentoring-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+</div>
+<script defer src="{% static 'riskapp/js/student_mentoring.js' %}?v=2"></script>

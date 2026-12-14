@@ -1,0 +1,332 @@
+{% load static %}
+<div class="recommended-actions-page">
+    {% if actions_data.data_notice %}
+    <aside class="recommended-data-notice" role="status" data-recommended-data-notice>
+        <div>
+            {% if actions_data.insufficient_data %}
+            <strong>The latest evaluation on {{ actions_data.snapshot_date_label }} is Insufficient Data.</strong>
+            <span>There is not enough valid recent data for current recommendations. Earlier scores are historical only.</span>
+            {% else %}
+            <strong>Suggestions are based on data from {{ actions_data.snapshot_date_label }}.</strong>
+            <span>They may not reflect your recent work.</span>
+            {% endif %}
+        </div>
+        <button type="button" class="student-secondary-button" data-dismiss-recommended-notice
+                aria-label="Dismiss data freshness notice">Dismiss</button>
+    </aside>
+    {% endif %}
+
+    <section class="recommended-summary-grid" aria-label="Action progress summary">
+        <article class="student-detail-panel tracker-gauge-panel recommended-progress-panel">
+            <div class="student-panel-heading">
+                <div><p class="eyebrow">Small steps, real progress</p><h2>Your progress</h2></div>
+            </div>
+            <div class="tracker-gauge-layout">
+                <svg class="tracker-gauge recommended-progress-ring" viewBox="0 0 120 120"
+                     role="img"
+                     aria-label="{{ actions_data.summary.progress_label }}. {{ actions_data.summary.message }}">
+                    <circle class="tracker-gauge__track" cx="60" cy="60" r="48" pathLength="100"></circle>
+                    <circle class="tracker-gauge__progress" cx="60" cy="60" r="48" pathLength="100"
+                            stroke-dasharray="100" stroke-dashoffset="{{ actions_data.summary.progress_offset }}"
+                            data-progress-ring></circle>
+                    <text class="tracker-gauge__score" x="60" y="58" text-anchor="middle">
+                        {{ actions_data.summary.completed_count }}/{{ actions_data.summary.total_count }}
+                    </text>
+                    <text class="tracker-gauge__caption" x="60" y="78" text-anchor="middle">steps done</text>
+                </svg>
+                <p class="tracker-gauge-message" data-progress-message>{{ actions_data.summary.message }}</p>
+            </div>
+        </article>
+        <div class="recommended-kpi-grid" aria-label="Action counts">
+            <article class="tracker-kpi">
+                <span>To do</span><strong data-count-todo>{{ actions_data.summary.todo_count }}</strong>
+                <small>Ready when you are</small>
+            </article>
+            <article class="tracker-kpi">
+                <span>In progress</span><strong data-count-in-progress>{{ actions_data.summary.in_progress_count }}</strong>
+                <small>Steps you have started</small>
+            </article>
+            <article class="tracker-kpi">
+                <span>Completed</span><strong data-count-completed>{{ actions_data.summary.completed_count }}</strong>
+                <small>Recorded as done</small>
+            </article>
+            <article class="tracker-kpi">
+                <span>Due this week</span><strong data-count-due>{{ actions_data.summary.due_this_week_count }}</strong>
+                <small>Today through the next six days</small>
+            </article>
+        </div>
+    </section>
+
+    {% if actions_data.actions %}
+        {% if start_here %}
+        <section class="student-detail-panel recommended-start-card" aria-labelledby="recommended-start-title"
+                 data-start-here data-start-id="{{ start_here.id }}" data-start-status="{{ start_here.status }}">
+            <div class="recommended-start-copy">
+                <p class="eyebrow">Start here</p>
+                <h2 id="recommended-start-title" data-start-heading>{{ start_here.factor }} · {{ start_here.advice }}</h2>
+                <p data-start-reason>Because {{ start_here.factor }} is your largest open influence right now
+                    ({{ start_here.points_label }} points in the latest stored score).</p>
+                <span class="recommended-due-label" data-start-due{% if not start_here.due_date_label %} hidden{% endif %}>
+                    {% if start_here.due_date_label %}Try to finish by {{ start_here.due_date_label }}{% endif %}
+                </span>
+            </div>
+            <div class="recommended-start-actions" data-start-action-control>
+                {% if start_here.status == 'todo' %}
+                <form method="post" action="{{ start_here.status_url }}" data-recommended-status-form
+                      data-target-status="in_progress">
+                    {% csrf_token %}
+                    <input type="hidden" name="status" value="in_progress">
+                    <input type="hidden" name="return_status" value="{{ return_query.status }}">
+                    <input type="hidden" name="return_factor" value="{{ return_query.factor }}">
+                    <input type="hidden" name="return_sort" value="{{ return_query.sort }}">
+                    <button class="student-primary-button" type="submit">Start this step</button>
+                </form>
+                {% else %}
+                <a class="student-primary-button" href="#recommended-action-{{ start_here.id }}"
+                   data-start-continue>Continue this step</a>
+                {% endif %}
+                <a class="student-secondary-button" href="{% url 'student_mentoring' %}">Request mentoring</a>
+            </div>
+        </section>
+        {% else %}
+        <section class="student-detail-panel recommended-start-card" data-start-here>
+            <div>
+                <p class="eyebrow">Start here</p>
+                <h2 data-start-heading>Your current suggestions are complete or set aside.</h2>
+                <p data-start-reason>You can undo a previous choice whenever you are ready.</p>
+                <p class="recommended-complete-note">
+                    Marking a step done does not change your indicator. It updates when new records arrive.
+                </p>
+                <a class="recommended-risk-link" href="{% url 'student_risk_analysis' %}">See my risk analysis</a>
+                <span class="recommended-due-label" data-start-due hidden></span>
+            </div>
+            <div class="recommended-start-actions" data-start-action-control>
+                <a class="student-secondary-button" href="{% url 'student_mentoring' %}">Request mentoring</a>
+            </div>
+        </section>
+        {% endif %}
+
+        <section class="student-detail-panel recommended-week-panel" aria-labelledby="recommended-week-title">
+            <div class="student-panel-heading">
+                <div><p class="eyebrow">Plan one step at a time</p><h2 id="recommended-week-title">This week</h2></div>
+                <span class="student-record-count">Today first</span>
+            </div>
+            {% if actions_data.summary.due_this_week_count %}
+            <div class="recommended-week-strip" role="list" aria-label="Actions due over the next seven days">
+                {% for day in actions_data.week_plan %}
+                <div class="recommended-week-day" role="listitem">
+                    <span class="recommended-week-day__name">{{ day.weekday }}</span>
+                    <strong>{{ day.day_number }}</strong>
+                    {% for action in day.actions %}
+                    <a class="recommended-week-chip" href="#recommended-action-{{ action.id }}"
+                       data-week-action="{{ action.id }}" aria-label="{{ action.factor }} due {{ day.weekday }} {{ day.day_number }}">
+                        {{ action.factor }}
+                    </a>
+                    {% empty %}
+                    <span class="recommended-week-empty" aria-hidden="true">—</span>
+                    {% endfor %}
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="recommended-week-empty-message">No steps are due this week.</p>
+            {% endif %}
+        </section>
+
+        <section class="student-detail-panel recommended-list-panel" aria-labelledby="recommended-actions-title">
+            <div class="student-panel-heading recommended-list-heading">
+                <div><p class="eyebrow">Your next steps</p><h2 id="recommended-actions-title">Recommended actions</h2></div>
+                <span class="student-record-count">{{ actions|length }} shown</span>
+            </div>
+            <nav class="tracker-filter-list recommended-status-chips" aria-label="Filter actions by status">
+                {% for chip in status_chips %}
+                <a class="tracker-filter-chip{% if chip.active %} is-active{% endif %}" href="{{ chip.url }}"
+                   {% if chip.active %}aria-current="page"{% endif %}>{{ chip.label }}</a>
+                {% endfor %}
+            </nav>
+            <nav class="tracker-filter-list recommended-factor-chips" aria-label="Filter actions by factor">
+                {% for chip in factor_chips %}
+                <a class="tracker-filter-chip{% if chip.active %} is-active{% endif %}" href="{{ chip.url }}"
+                   {% if chip.active %}aria-current="page"{% endif %}>{{ chip.label }}</a>
+                {% endfor %}
+            </nav>
+            <form class="recommended-sort-form" method="get" action="{% url 'student_recommendations' %}">
+                <input type="hidden" name="status" value="{{ current_status }}">
+                <input type="hidden" name="factor" value="{{ current_factor }}">
+                <label for="recommended-sort">Sort by</label>
+                <select id="recommended-sort" name="sort" aria-label="Sort recommended actions"
+                        data-recommended-sort>
+                    <option value="priority"{% if current_sort == 'priority' %} selected{% endif %}>Priority</option>
+                    <option value="due_date"{% if current_sort == 'due_date' %} selected{% endif %}>Due date</option>
+                    <option value="status"{% if current_sort == 'status' %} selected{% endif %}>Status</option>
+                </select>
+                <noscript><button class="student-secondary-button" type="submit">Apply sort</button></noscript>
+            </form>
+
+            {% if actions %}
+            <div class="recommended-action-list" data-action-list>
+                {% for action in actions %}
+                <article class="recommended-action-card recommended-action-card--{{ action.status }}"
+                         id="recommended-action-{{ action.id }}"
+                         data-action-card data-action-id="{{ action.id }}" data-action-status="{{ action.status }}"
+                         data-action-priority="{{ action.priority }}" data-action-due="{{ action.due_date_iso }}"
+                         data-action-factor="{{ action.factor_name }}" data-status-url="{{ action.status_url }}"
+                         data-feedback-url="{{ action.feedback_url }}">
+                    <div class="recommended-action-card__icon" aria-hidden="true">
+                        {% if action.factor_name == 'assignment' %}
+                            {% include 'riskapp/partials/icon.html' with icon_name='calendar' %}
+                        {% else %}
+                            {% include 'riskapp/partials/icon.html' with icon_name=action.factor_icon %}
+                        {% endif %}
+                    </div>
+                    <div class="recommended-action-card__main">
+                        <div class="recommended-action-heading">
+                            <h3>{{ action.factor }}</h3>
+                            <span class="recommended-priority-tag{% if action.priority_tag == 'Largest influence' %} recommended-priority-tag--largest{% endif %}">
+                                {{ action.priority_tag }}
+                            </span>
+                            <span class="recommended-status-pill recommended-status-pill--{{ action.status }}"
+                                  data-action-status-pill>{{ action.status_label }}</span>
+                        </div>
+                        <p class="recommended-advice">{{ action.advice }}</p>
+                        <p class="recommended-why">
+                            Suggested because <a href="{% url action.url_name %}">{{ action.factor }}</a>
+                            is an influence in your latest score ({{ action.points_label }} points).
+                        </p>
+                        <div class="recommended-action-meta">
+                            {% if action.status == 'done' and action.completed_at_label %}
+                            <time data-completed-date>Completed on {{ action.completed_at_label }}</time>
+                            {% elif action.due_date_label %}
+                            <time datetime="{{ action.due_date_iso }}">Try to finish by {{ action.due_date_label }}</time>
+                            {% else %}
+                            <span>No finish-by date saved</span>
+                            {% endif %}
+                            <a class="student-text-link" href="{% url action.url_name %}">Where to do this</a>
+                        </div>
+                        <details class="recommended-how">
+                            <summary>How to do this</summary>
+                            <ol>{% for step in action.steps %}<li>{{ step }}</li>{% endfor %}</ol>
+                        </details>
+                        <details class="recommended-note-details">
+                            <summary>Add my own note</summary>
+                            <form method="post" action="{{ action.note_url }}" class="recommended-note-form"
+                                  data-recommended-note-form>
+                                {% csrf_token %}
+                                <label for="action-note-{{ action.id }}">Private note (up to 500 characters)</label>
+                                <textarea id="action-note-{{ action.id }}" name="text" maxlength="500"
+                                          rows="3" data-note-text>{{ action.note }}</textarea>
+                                <button class="student-secondary-button" type="submit">Save note</button>
+                            </form>
+                        </details>
+                    </div>
+                    <div class="recommended-action-controls" data-action-controls>
+                        {% if action.can_start %}
+                        <form method="post" action="{{ action.status_url }}" data-recommended-status-form
+                              data-target-status="in_progress">
+                            {% csrf_token %}<input type="hidden" name="status" value="in_progress">
+                            <input type="hidden" name="return_status" value="{{ return_query.status }}">
+                            <input type="hidden" name="return_factor" value="{{ return_query.factor }}">
+                            <input type="hidden" name="return_sort" value="{{ return_query.sort }}">
+                            <button class="student-primary-button" type="submit">Start</button>
+                        </form>
+                        {% endif %}
+                        {% if action.can_complete %}
+                        <form method="post" action="{{ action.status_url }}" data-recommended-status-form
+                              data-target-status="done">
+                            {% csrf_token %}<input type="hidden" name="status" value="done">
+                            <input type="hidden" name="return_status" value="{{ return_query.status }}">
+                            <input type="hidden" name="return_factor" value="{{ return_query.factor }}">
+                            <input type="hidden" name="return_sort" value="{{ return_query.sort }}">
+                            <button class="student-primary-button" type="submit">Mark as done</button>
+                        </form>
+                        {% endif %}
+                        {% if action.can_skip %}
+                        <form method="post" action="{{ action.status_url }}" data-recommended-status-form
+                              data-target-status="skipped">
+                            {% csrf_token %}<input type="hidden" name="status" value="skipped">
+                            <input type="hidden" name="return_status" value="{{ return_query.status }}">
+                            <input type="hidden" name="return_factor" value="{{ return_query.factor }}">
+                            <input type="hidden" name="return_sort" value="{{ return_query.sort }}">
+                            <button class="student-secondary-button" type="submit">Not now</button>
+                        </form>
+                        {% endif %}
+                        {% if action.can_undo %}
+                        <form method="post" action="{{ action.status_url }}" data-recommended-status-form
+                              data-target-status="todo">
+                            {% csrf_token %}<input type="hidden" name="status" value="todo">
+                            <input type="hidden" name="return_status" value="{{ return_query.status }}">
+                            <input type="hidden" name="return_factor" value="{{ return_query.factor }}">
+                            <input type="hidden" name="return_sort" value="{{ return_query.sort }}">
+                            <button class="student-secondary-button" type="submit">Undo</button>
+                        </form>
+                        {% endif %}
+                        <button class="recommended-feedback-open" type="button"
+                                data-feedback-open data-feedback-url="{{ action.feedback_url }}"
+                                data-feedback-factor="{{ action.factor }}">Tell us why</button>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="recommended-empty-state" role="status">
+                <p>No steps match. Choose All.</p>
+                <a class="tracker-filter-chip" href="{% url 'student_recommendations' %}">All</a>
+            </div>
+            {% endif %}
+        </section>
+    {% else %}
+        <section class="student-detail-panel recommended-empty-state">
+            <p class="eyebrow">Your next steps</p>
+            <h2>No steps right now</h2>
+            <p>We'll add suggestions when your indicators change.</p>
+        </section>
+    {% endif %}
+
+    <section class="recommended-support-grid" aria-label="Support options">
+        <article class="student-detail-panel recommended-support-card">
+            <p class="eyebrow">Talk to someone</p>
+            <h2>You can ask for support at any point.</h2>
+            <div class="tracker-support-actions">
+                <a class="student-primary-button" href="{% url 'student_mentoring' %}">Request mentoring</a>
+                <button class="student-secondary-button" type="button" data-open-academic-assistant>
+                    Ask the Academic assistant
+                </button>
+            </div>
+        </article>
+        <article class="student-detail-panel recommended-support-card">
+            <p class="eyebrow">A suggestion should fit you</p>
+            <h2>If one doesn't feel useful, tell us why.</h2>
+            <p>Your feedback is only for improving suggestions. It does not change your records or score.</p>
+            {% if feedback_action %}
+            <button class="student-secondary-button" type="button" data-feedback-open
+                    data-feedback-url="{{ feedback_action_url }}"
+                    data-feedback-factor="{{ feedback_action.factor }}">Tell us why</button>
+            {% endif %}
+        </article>
+    </section>
+</div>
+
+<dialog class="tracker-dialog recommended-feedback-dialog" id="recommended-feedback-dialog"
+        aria-labelledby="recommended-feedback-title">
+    <div class="tracker-dialog__header">
+        <div><p class="eyebrow">Suggestion feedback</p><h2 id="recommended-feedback-title">Tell us why</h2></div>
+        <button class="tracker-dialog__close" type="button" data-feedback-close
+                aria-label="Close feedback dialog">×</button>
+    </div>
+    <p data-feedback-action-label></p>
+    <form method="post" action="#" data-recommended-feedback-form>
+        {% csrf_token %}
+        <fieldset>
+            <legend>What doesn't fit?</legend>
+            {% for value, label in feedback_reason_choices %}
+            <label><input type="radio" name="reason" value="{{ value }}" required> {{ label }}</label>
+            {% endfor %}
+        </fieldset>
+        <label for="recommended-feedback-message">Short message (required for “Something else”)</label>
+        <textarea id="recommended-feedback-message" name="message" maxlength="500" rows="3"></textarea>
+        <button class="student-primary-button" type="submit">Send feedback</button>
+    </form>
+</dialog>
+<div class="tracker-toast" data-recommended-toast role="status" aria-live="polite" aria-atomic="true" hidden></div>
+{{ recommendations_config|json_script:"recommended-actions-data" }}
+<script defer src="{% static 'riskapp/js/recommended_actions.js' %}?v=2"></script>

@@ -11,8 +11,8 @@
     </div>
     {% if user_role != 'student' %}
     <div class="actions">
-        <a class="button button-secondary" href="{% url 'analytics_export' %}?band={{ report_filters.band|urlencode }}&department={{ report_filters.department|urlencode }}&programme={{ report_filters.programme|urlencode }}&course={{ report_filters.course|urlencode }}&semester={{ report_filters.semester|urlencode }}&from={{ report_filters.from|urlencode }}&to={{ report_filters.to|urlencode }}">Export CSV</a>
-        <a class="button" href="{% url 'analytics_export_pdf' %}?band={{ report_filters.band|urlencode }}&department={{ report_filters.department|urlencode }}&programme={{ report_filters.programme|urlencode }}&course={{ report_filters.course|urlencode }}&semester={{ report_filters.semester|urlencode }}&from={{ report_filters.from|urlencode }}&to={{ report_filters.to|urlencode }}">Export PDF</a>
+        <a class="button button-secondary" href="{% url 'analytics_export' %}?band={{ report_filters.band|urlencode }}&department={{ report_filters.department|urlencode }}&programme={{ report_filters.programme|urlencode }}&course={{ report_filters.course|urlencode }}&from={{ report_filters.from|urlencode }}&to={{ report_filters.to|urlencode }}">Export CSV</a>
+        <a class="button" href="{% url 'analytics_export_pdf' %}?band={{ report_filters.band|urlencode }}&department={{ report_filters.department|urlencode }}&programme={{ report_filters.programme|urlencode }}&course={{ report_filters.course|urlencode }}&from={{ report_filters.from|urlencode }}&to={{ report_filters.to|urlencode }}">Export PDF</a>
     </div>
     {% endif %}
 </section>
@@ -31,7 +31,6 @@
         <label>Department<select name="department"><option value="">All departments</option>{% for value in departments %}{% if value %}<option value="{{ value }}" {% if report_filters.department == value %}selected{% endif %}>{{ value }}</option>{% endif %}{% endfor %}</select></label>
         <label>Programme<select name="programme"><option value="">All programmes</option>{% for value in programmes %}{% if value %}<option value="{{ value }}" {% if report_filters.programme == value %}selected{% endif %}>{{ value }}</option>{% endif %}{% endfor %}</select></label>
         <label>Course<select name="course"><option value="">All courses</option>{% for value in courses %}{% if value %}<option value="{{ value }}" {% if report_filters.course == value %}selected{% endif %}>{{ value }}</option>{% endif %}{% endfor %}</select></label>
-        <label>Semester<select name="semester"><option value="">All semesters</option>{% for value in semesters %}{% if value %}<option value="{{ value }}" {% if report_filters.semester == value %}selected{% endif %}>{{ value }}</option>{% endif %}{% endfor %}</select></label>
         <label>From<input type="date" name="from" value="{{ report_filters.from }}"></label>
         <label>To<input type="date" name="to" value="{{ report_filters.to }}"></label>
         <div class="actions"><button type="submit">Apply filters</button><a href="{% url 'analytics' %}">Clear</a></div>
@@ -39,6 +38,7 @@
 </div>
 <div class="grid dashboard-kpis" aria-label="Analytics summary">
     <div class="metric"><h3>Average support score</h3><strong>{{ average_score|floatformat:2 }}</strong><span class="metric-unit">score</span></div>
+    <div class="metric"><h3>Insufficient current data</h3><strong>{{ insufficient_data_count }}</strong><span class="metric-unit">students</span></div>
     <div class="metric"><h3>Mentor acknowledgement SLA</h3><strong>{{ acknowledgement_rate }}%</strong></div>
     <div class="metric"><h3>Alert closure rate</h3><strong>{{ closure_rate }}%</strong></div>
     <div class="metric"><h3>Interventions</h3><strong>{{ intervention_count }}</strong><span class="metric-unit">records</span></div>
@@ -84,9 +84,6 @@
     </tbody></table></div></div>
     <div class="card"><h2>By department</h2><div class="table-wrap"><table><thead><tr><th>Department</th><th>Band</th><th>Students</th></tr></thead><tbody>
         {% for row in department_distribution %}<tr><td>{{ row.student__department|default:'Unspecified' }}</td><td>{{ row.band|title }}</td><td>{{ row.count }}</td></tr>{% empty %}<tr><td colspan="3">No department data.</td></tr>{% endfor %}
-    </tbody></table></div></div>
-    <div class="card"><h2>By semester</h2><div class="table-wrap"><table><thead><tr><th>Semester</th><th>Band</th><th>Students</th></tr></thead><tbody>
-        {% for row in semester_distribution %}<tr><td>{{ row.student__enrolments__semester|default:'Unspecified' }}</td><td>{{ row.band|title }}</td><td>{{ row.count }}</td></tr>{% empty %}<tr><td colspan="3">No semester data.</td></tr>{% endfor %}
     </tbody></table></div></div>
 </div>
 {% if show_students %}

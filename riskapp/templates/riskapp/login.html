@@ -86,6 +86,7 @@
                 {% if oidc_login_enabled %}
                 <p class="login-help"><a href="{% url 'oidc_login' %}">Sign in with your institution account</a></p>
                 {% endif %}
+                <p class="login-help"><a href="{% url 'password_reset' %}">Forgot password?</a></p>
                 <div class="login-help"><span class="login-help__label">Need access?</span> Contact your institution administrator.</div>
             </div>
         </div>

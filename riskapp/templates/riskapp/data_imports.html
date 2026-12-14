@@ -3,88 +3,205 @@
 {% block title %}Data Imports | Academic Risk Radar{% endblock %}
 
 {% block content %}
-<section class="page-heading">
-    <div>
+<div class="admin-imports-page">
+    <header class="admin-imports-hero">
+        <div class="admin-imports-hero__copy">
         <p class="eyebrow">Workspace · Data quality</p>
         <h1>Source data imports</h1>
         <p class="page-description">Validate academic data before it becomes part of a student’s support picture. Invalid rows are kept separate for review.</p>
-    </div>
-</section>
-<div class="card">
-    <h2>Connector health</h2>
-    <div class="kpi-grid">
+        </div>
+        <div class="admin-imports-hero__counts" aria-label="Import overview">
+            <div><strong>{{ logs.paginator.count }}</strong><span>Import batches</span></div>
+            <div><strong>{{ pending_review_count }}</strong><span>Need review</span></div>
+        </div>
+    </header>
+
+    <section class="admin-imports-sources" aria-label="Source status">
         {% for connector in connector_health %}
-        <article class="card">
-            <h3>{{ connector.source_type|title }}</h3>
-            <p><span class="badge {{ connector.status }}">{{ connector.status|title }}</span></p>
-            <p>{{ connector.processed }} rows processed · {{ connector.quarantined }} quarantined</p>
-            <p class="muted">Last import: {{ connector.last_upload|default:'No import yet' }}</p>
+        <article class="admin-imports-source-card">
+            <header>
+                <h2>{{ connector.source_type|title }}</h2>
+                <span class="admin-imports-status admin-imports-status--{{ connector.status }}">{{ connector.status|title }}</span>
+            </header>
+            <div class="admin-imports-source-card__metrics">
+                <p><strong>{{ connector.processed }}</strong><span>Imported (all batches)</span></p>
+                <p><strong>{{ connector.quarantined }}</strong><span>Quarantined (all batches)</span></p>
+            </div>
+            <p class="admin-imports-source-card__updated">
+                {% if connector.last_upload %}Last import {{ connector.last_upload|date:'M j, Y · g:i A' }}{% else %}No imports yet{% endif %}
+            </p>
         </article>
         {% endfor %}
-    </div>
-</div>
-<div class="card">
-    <h2>CSV or Excel format</h2>
-    <ul>
-        <li>Attendance: student_id, course_code, attended, total, recorded_on</li>
-        <li>Assessment: student_id, course_code, score, max_score, assessment_name, recorded_on</li>
-        <li>Assignment: student_id, course_code, assignment_name, submitted, due_date, submitted_on</li>
-        <li>LMS: student_id, course_code, login_count, resource_views, activity_date</li>
-    </ul>
-    <p class="muted">Upload UTF-8 CSV or .xlsx/.xlsm Excel files, up to 10 MB. Dates use YYYY-MM-DD; Excel date cells are supported. Assignment dates may be blank. Student IDs and course codes must already exist in your institution. Imports are queued for background processing; invalid rows are kept for review.</p>
-    <div class="import-example-links" aria-label="Download institution-scoped CSV examples">
-        <a class="button button-secondary" href="{% url 'data_import_example' 'attendance' %}">Attendance example</a>
-        <a class="button button-secondary" href="{% url 'data_import_example' 'assessment' %}">Assessment example</a>
-        <a class="button button-secondary" href="{% url 'data_import_example' 'assignment' %}">Assignment example</a>
-        <a class="button button-secondary" href="{% url 'data_import_example' 'lms' %}">LMS example</a>
-    </div>
-    <form method="post" enctype="multipart/form-data">
-        {% csrf_token %}
-        <label for="import-source">Source type</label>
-        <select id="import-source" name="source_type" required>
-            <option value="attendance">Attendance</option>
-            <option value="assessment">Assessment</option>
-            <option value="assignment">Assignment</option>
-            <option value="lms">LMS Activity</option>
-        </select>
-        <label for="import-file">CSV or Excel file</label>
-        <input id="import-file" type="file" name="file" accept=".csv,.xlsx,.xlsm,text/csv" required>
-        <button type="submit">Validate and queue import</button>
-    </form>
-</div>
-<div class="card">
-    <h2>Import batches</h2>
-    <table>
-        <thead><tr><th>Source</th><th>File</th><th>Status</th><th>Imported</th><th>Quarantined</th><th>Uploaded</th></tr></thead>
-        <tbody>
+    </section>
+
+    <section class="admin-imports-panel" aria-labelledby="imports-course-heading">
+        <header class="admin-imports-panel__heading">
+            <div>
+                <p class="admin-imports-eyebrow">Course setup</p>
+                <h2 id="imports-course-heading">Register a subject</h2>
+            </div>
+            <span class="admin-imports-badge">{{ course_count }} courses</span>
+        </header>
+        <p class="admin-imports-help">Imports match the CSV <code>course_code</code> to a registered course code, not its subject name. Add the course here first; then upload again or correct and reprocess quarantined rows.</p>
+        <form method="post" class="admin-imports-course-form">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="add_course">
+            <div class="admin-imports-course-form__field">
+                <label for="{{ course_form.code.id_for_label }}">Course code</label>
+                {{ course_form.code }}
+            </div>
+            <div class="admin-imports-course-form__field">
+                <label for="{{ course_form.name.id_for_label }}">Subject name</label>
+                {{ course_form.name }}
+            </div>
+            <div class="admin-imports-course-form__field">
+                <label for="{{ course_form.department.id_for_label }}">Department (optional)</label>
+                {{ course_form.department }}
+            </div>
+            <button class="button" type="submit">Add subject</button>
+        </form>
+    </section>
+
+    <section class="admin-imports-panel" aria-labelledby="imports-upload-heading">
+        <header class="admin-imports-panel__heading">
+            <div>
+                <p class="admin-imports-eyebrow">Add academic data</p>
+                <h2 id="imports-upload-heading">Upload a file</h2>
+            </div>
+            <span class="admin-imports-badge">CSV or Excel · max 10 MB</span>
+        </header>
+        <div class="admin-imports-upload-grid">
+            <div class="admin-imports-guide">
+                <h3>Prepare your file</h3>
+                <ul class="admin-imports-formats">
+                    <li><span>Attendance</span><code>student_id, course_code, attended, total, recorded_on</code></li>
+                    <li><span>Assessment</span><code>student_id, course_code, score, max_score, assessment_name, recorded_on</code></li>
+                    <li><span>Assignment</span><code>student_id, course_code, assignment_name, submitted, due_date, submitted_on</code></li>
+                    <li><span>LMS activity</span><code>student_id, course_code, login_count, resource_views, activity_date</code></li>
+                </ul>
+                <p class="admin-imports-help">Use DD-MM-YYYY or YYYY-MM-DD where possible. Slash dates use MM/DD/YYYY when the first number is 1 to 12 (so 11/4/2026 means November 4); an unambiguous DD/MM/YYYY date such as 28/10/2026 is also accepted. Excel date cells are accepted. Assignment dates may be blank. Student IDs must already exist in your institution; add new course codes in Course setup above.</p>
+                <div class="admin-imports-examples" aria-label="Download institution-scoped CSV examples">
+                    <a href="{% url 'data_import_example' 'attendance' %}">Attendance example</a>
+                    <a href="{% url 'data_import_example' 'assessment' %}">Assessment example</a>
+                    <a href="{% url 'data_import_example' 'assignment' %}">Assignment example</a>
+                    <a href="{% url 'data_import_example' 'lms' %}">LMS example</a>
+                </div>
+            </div>
+            <form method="post" enctype="multipart/form-data" class="admin-imports-form">
+                {% csrf_token %}
+                <label for="import-source">Source type</label>
+                <select id="import-source" name="source_type" required>
+                    <option value="attendance">Attendance</option>
+                    <option value="assessment">Assessment</option>
+                    <option value="assignment">Assignment</option>
+                    <option value="lms">LMS activity</option>
+                </select>
+                <label for="import-file">Choose CSV or Excel file</label>
+                <input id="import-file" type="file" name="file" accept=".csv,.xlsx,.xlsm,text/csv" aria-describedby="import-file-help" required>
+                <p id="import-file-help" class="admin-imports-help">UTF-8 CSV, .xlsx, or .xlsm. Imports run in the background; invalid rows stay separate for review.</p>
+                <button class="button" type="submit">Validate and queue import</button>
+            </form>
+        </div>
+    </section>
+
+    <section class="admin-imports-panel" aria-labelledby="import-batches-heading">
+        <header class="admin-imports-panel__heading">
+            <div>
+                <p class="admin-imports-eyebrow">History</p>
+                <h2 id="import-batches-heading">Recent import batches</h2>
+            </div>
+            <span class="admin-imports-badge">{{ logs.paginator.count }} total</span>
+        </header>
+        <div class="admin-imports-table-wrap">
+            <table class="admin-imports-table">
+                <thead>
+                    <tr><th scope="col">Source</th><th scope="col">File</th><th scope="col">Status</th><th scope="col">Imported</th><th scope="col">Review</th><th scope="col">Uploaded</th></tr>
+                </thead>
+                <tbody>
         {% for log in logs %}
-            <tr><td>{{ log.get_source_type_display }}</td><td>{{ log.filename }}{% if log.notes %}<div class="muted">{{ log.notes }}</div>{% endif %}</td><td><span class="badge {{ log.status }}">{{ log.get_status_display }}</span></td><td>{{ log.processed_records }}/{{ log.total_records }}</td><td>{{ log.quarantined_records }}</td><td>{{ log.uploaded_at }}</td></tr>
-        {% empty %}<tr><td colspan="6">No imports yet.</td></tr>{% endfor %}
-        </tbody>
-    </table>
-</div>
-<div class="card">
-    <h2>Rows needing review</h2>
-    <table>
-        <thead><tr><th>Batch</th><th>Row</th><th>Source</th><th>Error</th><th>Correct and reprocess</th></tr></thead>
-        <tbody>
+                    <tr>
+                        <td>{{ log.get_source_type_display }}</td>
+                        <td><strong class="admin-imports-filename">Import batch {{ log.pk }}</strong>{% if log.notes %}<small class="admin-imports-notes">{{ log.notes }}</small>{% endif %}</td>
+                        <td><span class="admin-imports-status admin-imports-status--{{ log.status }}">{{ log.get_status_display }}</span></td>
+                        <td><strong>{{ log.processed_records }}</strong><span class="admin-imports-muted"> / {{ log.total_records }}</span></td>
+                        <td>{% if log.quarantined_records %}<span class="admin-imports-status admin-imports-status--partial">{{ log.quarantined_records }} rows</span>{% else %}<span class="admin-imports-muted">None</span>{% endif %}</td>
+                        <td><time datetime="{{ log.uploaded_at|date:'c' }}">{{ log.uploaded_at|date:'M j, Y · g:i A' }}</time></td>
+                    </tr>
+                {% empty %}
+                    <tr><td class="admin-imports-empty" colspan="6">No imports yet. Upload a file to start.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if logs.paginator.num_pages > 1 %}
+        <nav class="admin-imports-pagination" aria-label="Import batch pages">
+            {% if logs.has_previous %}<a class="button button-secondary" href="?batch_page={{ logs.previous_page_number }}&amp;review_page={{ quarantined.number }}">Previous</a>{% endif %}
+            <span>Page {{ logs.number }} of {{ logs.paginator.num_pages }}</span>
+            {% if logs.has_next %}<a class="button button-secondary" href="?batch_page={{ logs.next_page_number }}&amp;review_page={{ quarantined.number }}">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+    </section>
+
+    <section class="admin-imports-panel" aria-labelledby="imports-review-heading">
+        <header class="admin-imports-panel__heading">
+            <div>
+                <p class="admin-imports-eyebrow">Data quality</p>
+                <h2 id="imports-review-heading">Rows needing review</h2>
+            </div>
+            {% if pending_review_count %}<span class="admin-imports-status admin-imports-status--partial">{{ pending_review_count }} pending</span>{% else %}<span class="admin-imports-status admin-imports-status--success">All clear</span>{% endif %}
+        </header>
         {% for row in quarantined %}
-            <tr>
-                <td>{{ row.import_log.filename|default:'—' }}</td>
-                <td>{{ row.row_number|default:'—' }}</td>
-                <td>{{ row.get_source_type_display }}</td>
-                <td>{{ row.error_message }}</td>
-                <td>
-                    <form method="post" action="{% url 'reprocess_quarantined' row.pk %}">
-                        {% csrf_token %}
-                        <label for="payload-{{ row.pk }}">Corrected row as JSON</label>
-                        <textarea id="payload-{{ row.pk }}" name="payload" rows="5" required>{{ row.payload_json }}</textarea>
-                        <button type="submit">Save and reprocess</button>
-                    </form>
-                </td>
-            </tr>
-        {% empty %}<tr><td colspan="5">No quarantined rows.</td></tr>{% endfor %}
-        </tbody>
-    </table>
+        <article class="admin-imports-review-card">
+            <header class="admin-imports-review-card__heading">
+                <div>
+                    <h3>{{ row.get_source_type_display }} · row {{ row.row_number|default:'—' }}</h3>
+                    <p>Original values are visible only to authorized administrators for this institution.</p>
+                </div>
+                <span class="admin-imports-status admin-imports-status--partial">Needs correction</span>
+            </header>
+            <div class="admin-imports-error">
+                <strong>Why it needs attention</strong>
+                <p>{{ row.error_message }}</p>
+                    {% if 'ambiguous slash date' in row.error_message %}
+                <p class="admin-imports-help">This row was checked before the slash-date rule changed. MM/DD/YYYY dates, including dates such as 11/4/2026, are now accepted; save and reprocess this row to retry it.</p>
+                    {% elif 'must use YYYY-MM-DD format.' in row.error_message %}
+                <p class="admin-imports-help">This message is from an earlier import. Current imports also accept DD-MM-YYYY, YYYY-MM-DD, and slash dates in MM/DD/YYYY format; save and reprocess this row to retry it.</p>
+                    {% endif %}
+            </div>
+            <section class="admin-imports-original-data" aria-label="Original uploaded row values">
+                <h4>Original uploaded values</h4>
+                <dl>
+                    {% for field, value in row.raw_payload.items %}
+                    <div><dt><code>{{ field }}</code></dt><dd>{{ value|default_if_none:'(blank)' }}</dd></div>
+                    {% empty %}
+                    <div><dt>Row data</dt><dd>No original values were stored for this row.</dd></div>
+                    {% endfor %}
+                </dl>
+            </section>
+            <details class="admin-imports-correction" open>
+                <summary>Correct and reprocess this row</summary>
+                <form method="post" action="{% url 'reprocess_quarantined' row.pk %}" class="admin-imports-correction__form">
+                    {% csrf_token %}
+                    <label for="payload-{{ row.pk }}">Corrected row data (JSON)</label>
+                    <p class="admin-imports-help">The editor starts with the uploaded values. Fix the field named in “Why it needs attention”; keep the other values and verify any correction against your approved source system. Expected columns: {{ row.expected_fields|join:', ' }}.</p>
+                    <textarea id="payload-{{ row.pk }}" name="payload" rows="7" required>{{ row.payload_json }}</textarea>
+                    <button class="button" type="submit">Save and reprocess row</button>
+                </form>
+            </details>
+        </article>
+        {% empty %}
+        <div class="admin-imports-empty-state">
+            <span class="admin-imports-status admin-imports-status--success">No action needed</span>
+            <p>There are no quarantined rows waiting for review.</p>
+        </div>
+        {% endfor %}
+        {% if quarantined.paginator.num_pages > 1 %}
+        <nav class="admin-imports-pagination" aria-label="Quarantine review pages">
+            {% if quarantined.has_previous %}<a class="button button-secondary" href="?review_page={{ quarantined.previous_page_number }}&amp;batch_page={{ logs.number }}">Previous</a>{% endif %}
+            <span>Page {{ quarantined.number }} of {{ quarantined.paginator.num_pages }}</span>
+            {% if quarantined.has_next %}<a class="button button-secondary" href="?review_page={{ quarantined.next_page_number }}&amp;batch_page={{ logs.number }}">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+    </section>
 </div>
 {% endblock %}

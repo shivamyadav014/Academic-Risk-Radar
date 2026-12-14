@@ -9,6 +9,7 @@ UI_COPY = {
     },
     'chart': {
         'view_as_table': _('View as table'),
+        'hide_table': _('Hide table'),
         'table_caption': _('Chart data'),
     },
     'table': {
@@ -40,11 +41,14 @@ UI_COPY = {
         'collapse_sidebar': _('Collapse sidebar'),
         'expand_sidebar': _('Expand sidebar'),
         'command_palette_title': _('Search pages and students'),
+        'command_palette_pages_only_title': _('Search pages and actions'),
         'command_palette_hint': _('Type to search. Use the arrow keys to move and Enter to open.'),
         'command_palette_input': _('Search pages, students, and actions'),
+        'command_palette_pages_only_input': _('Search pages and actions'),
         'command_palette_pages': _('Pages and actions'),
         'command_palette_students': _('Students'),
         'command_palette_empty': _('No matching pages or students.'),
+        'command_palette_pages_only_empty': _('No matching pages or actions.'),
         'shortcuts_title': _('Keyboard shortcuts'),
         'shortcuts_help': _('Keyboard shortcut help'),
         'open_shortcuts': _('Show keyboard shortcuts'),

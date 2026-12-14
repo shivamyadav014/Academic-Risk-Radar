@@ -1,26 +1,56 @@
+{% load ui_copy intervention_dates %}
+
 <section class="mentor-alert-summary" aria-labelledby="mentor-alert-student">
     <h3 id="mentor-alert-student"><a href="{% url 'student_detail' student.id %}">{{ student.name }}</a></h3>
     <p>{{ student.programme|default:'Programme not specified' }} · {{ student.department|default:'Department not specified' }}</p>
     <p>
         {% include 'riskapp/partials/band_badge.html' with band_class=snapshot.band band_label=snapshot.band|title %}
-        <span class="muted">Updated {{ snapshot.computed_at|date:'M j, Y H:i' }}</span>
+        <span class="muted">Risk score {{ snapshot.score|floatformat:1 }} · Updated {{ snapshot.computed_at|date:'M j, Y H:i' }}</span>
     </p>
-    <p class="muted">Acknowledgement deadline: {{ alert.breach_at|default:'Not set' }}</p>
+    <p>{{ alert.message }}</p>
+    <dl class="mentor-alert-record">
+        <div><dt>Alert created</dt><dd><time datetime="{{ alert.created_at|date:'c' }}">{{ alert.created_at|date:'M j, Y H:i' }}</time></dd></div>
+        <div><dt>Alert status</dt><dd>{{ alert.status|title }}</dd></div>
+        <div><dt>Acknowledgement deadline</dt><dd>{% if alert.breach_at %}<time datetime="{{ alert.breach_at|date:'c' }}">{{ alert.breach_at|date:'M j, Y H:i' }}</time>{% else %}Not recorded{% endif %}</dd></div>
+        {% if alert.acknowledged_at %}<div><dt>Acknowledged</dt><dd><time datetime="{{ alert.acknowledged_at|date:'c' }}">{{ alert.acknowledged_at|date:'M j, Y H:i' }}</time>{% if alert.breach_at %}{% if alert.acknowledged_at <= alert.breach_at %} · within deadline{% else %} · after deadline{% endif %}{% endif %}</dd></div>{% endif %}
+        {% if alert.escalated_at %}<div><dt>Escalated</dt><dd><time datetime="{{ alert.escalated_at|date:'c' }}">{{ alert.escalated_at|date:'M j, Y H:i' }}</time></dd></div>{% endif %}
+        {% if alert.resolved_at %}<div><dt>Resolved</dt><dd><time datetime="{{ alert.resolved_at|date:'c' }}">{{ alert.resolved_at|date:'M j, Y H:i' }}</time></dd></div>{% endif %}
+    </dl>
 </section>
 
 <section aria-labelledby="mentor-alert-factors">
     <h3 id="mentor-alert-factors">Leading factors</h3>
     {% for factor in snapshot.contributing_factors.ranked|slice:':3' %}
     <article class="mentor-drawer-factor">
-        <h4>{{ factor.name|title }} · {{ factor.weighted_contribution|floatformat:1 }} points</h4>
+        <h4>{{ factor.name|risk_factor_label }} · {{ factor.weighted_contribution|floatformat:1 }} points</h4>
         <p>{{ factor.observed_value|floatformat:1 }}% observed from {{ factor.source_record_count }} records.</p>
         {% for evidence in source_evidence %}
             {% if evidence.name|lower == factor.name|cut:'_'|title|lower %}
-            <a href="{% url 'student_detail' student.id %}#source-evidence-{{ evidence.name|slugify }}">Review {{ factor.name|title }} source records</a>
+            <a href="{% url 'student_detail' student.id %}#source-evidence-{{ evidence.name|slugify }}">Review {{ factor.name|risk_factor_label }} source records</a>
             {% endif %}
         {% endfor %}
     </article>
     {% empty %}<p class="empty-state">No contributing factors are available for this alert.</p>{% endfor %}
+</section>
+
+<section aria-labelledby="mentor-alert-history">
+    <h3 id="mentor-alert-history">Acknowledgement and escalation history</h3>
+    <ol class="mentor-alert-timeline">
+        {% for event in alert_history %}
+        <li>
+            <time datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:'M j, Y H:i' }}</time>
+            <strong>
+                {% if event.action == 'alert.acknowledged' or event.action == 'alert.bulk_acknowledged' %}Acknowledged
+                {% elif event.action == 'alert.bulk_acknowledgement_undone' %}Acknowledgement undone
+                {% elif event.action == 'alert.escalated' or event.action == 'inbox.flag_escalated_to_hod' %}Escalated to department head
+                {% elif event.action == 'alert.flagged_false_positive' %}Flagged for false-positive review
+                {% elif event.action == 'alert.resolved' or event.action == 'alert.bulk_resolved' %}Resolved
+                {% else %}Alert status updated{% endif %}
+            </strong>
+            {% if event.actor != 'system' %} by {{ event.actor }}{% else %} by the scheduled system{% endif %}
+        </li>
+        {% empty %}<li class="empty-state">No acknowledgement or escalation events are recorded yet.</li>{% endfor %}
+    </ol>
 </section>
 
 <section aria-labelledby="mentor-alert-signals">
@@ -39,13 +69,30 @@
 </section>
 
 <section aria-labelledby="mentor-alert-timeline">
-    <h3 id="mentor-alert-timeline">Support timeline</h3>
+    <h3 id="mentor-alert-timeline">Recent support actions</h3>
     <ol class="support-timeline">
         {% for intervention in interventions %}
-        <li><time datetime="{{ intervention.created_at|date:'c' }}">{{ intervention.created_at|date:'M j, Y' }}</time> · {{ intervention.action_type|title }} — {{ intervention.summary }}{% if intervention.outcome %}<p class="muted">{{ intervention.outcome }}</p>{% endif %}</li>
+        <li>
+            <time datetime="{{ intervention|intervention_session_date|date:'Y-m-d' }}">{{ intervention|intervention_session_date|date:'M j, Y' }}</time>
+            <strong>{{ intervention.action_type|title }} · {{ intervention.status|title }}</strong>
+            <p>{{ intervention.summary }}</p>
+            {% if intervention.follow_up_due_at %}<p class="muted">Follow-up by <time datetime="{{ intervention.follow_up_due_at|date:'Y-m-d' }}">{{ intervention.follow_up_due_at|date:'M j, Y' }}</time></p>{% endif %}
+            {% if intervention.outcome %}<p class="muted">Outcome: {{ intervention.outcome }}</p>{% endif %}
+        </li>
         {% empty %}<li class="empty-state">No support actions have been recorded yet.</li>{% endfor %}
     </ol>
 </section>
+
+{% if not alert.false_positive_flagged_at and alert.status != 'resolved' %}
+<section aria-labelledby="mentor-alert-review">
+    <h3 id="mentor-alert-review">Review this signal</h3>
+    <p>If this signal does not reflect the student's circumstances, you can flag it as a possible false positive and close the alert.</p>
+    <form method="post" action="{% url 'flag_false_positive' alert.id %}">
+        {% csrf_token %}
+        <button class="button button-secondary" type="submit" data-confirm="Flag this as a possible false positive and close the alert?">Flag as possible false positive</button>
+    </form>
+</section>
+{% endif %}
 
 <section aria-labelledby="mentor-alert-log-intervention">
     <h3 id="mentor-alert-log-intervention">Log an intervention</h3>
@@ -55,8 +102,9 @@
         <input type="hidden" name="action_type" value="mentoring">
         <label for="intervention-summary-{{ alert.id }}">Support action and next step</label>
         <textarea id="intervention-summary-{{ alert.id }}" name="summary" rows="3" required></textarea>
-        <label for="intervention-due-{{ alert.id }}">Follow-up due (optional)</label>
+        <label for="intervention-due-{{ alert.id }}">Follow-up date and time (optional)</label>
         <input id="intervention-due-{{ alert.id }}" type="datetime-local" name="follow_up_due_at">
+        <span class="mentor-field-help">Choose the date and time in your local time.</span>
         <button class="button" type="submit">Save intervention</button>
     </form>
 </section>

@@ -103,6 +103,8 @@ class ComponentPartialTests(SimpleTestCase):
         self.assertIn('aria-label="Weekly support signals over time"', html)
         self.assertIn('"labels": ["Week 1"]', html)
         self.assertIn('aria-controls="weekly-chart-table"', html)
+        self.assertIn('data-show-label="View as table"', html)
+        self.assertIn('data-hide-label="Hide table"', html)
         self.assertIn('<th scope="col">Week</th>', html)
         self.assertIn('Attendance', html)
 

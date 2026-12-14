@@ -35,13 +35,17 @@ paths:
           schema: { type: integer }
       responses:
         "200":
-          description: Risk band, score, ranked factors, and recommended actions
+          description: |
+            Current evaluation. A scored result includes risk band, score,
+            ranked factors, and recommended actions. Insufficient data returns
+            status insufficient_data with null score and band; older snapshots
+            are not substituted as current.
         "401":
           description: Authentication required
         "403":
           description: Student is outside the caller's role scope
         "409":
-          description: No source data is available to score this student
+          description: No evaluation could be created for this student
   /api/v1/alerts/:
     get:
       summary: List alerts in the caller's role scope
@@ -92,7 +96,7 @@ paths:
         "403": { description: Students cannot access cohort analytics }
   /api/v1/analytics/trends/:
     get:
-      summary: Read paginated role-scoped historical risk-band counts
+      summary: Read paginated role-scoped historical evaluation counts
       parameters:
         - in: query
           name: from
@@ -109,7 +113,7 @@ paths:
           name: page_size
           schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
       responses:
-        "200": { description: Paginated daily counts by risk band }
+        "200": { description: Paginated daily counts by evaluation status and scored risk band }
         "400": { description: Invalid date range or pagination }
         "401": { description: Authentication required }
         "403": { description: Students cannot access cohort analytics }

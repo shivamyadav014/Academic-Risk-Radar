@@ -1,18 +1,21 @@
 import json
 
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from alerts.models import Alert
 from governance.models import AuditEntry
 from ingestion.models import (
     AssessmentRecord,
+    AssignmentSubmission,
     AttendanceRecord,
     DataImportLog,
     QuarantinedRecord,
 )
-from interventions.models import Intervention
+from interventions.models import Intervention, MentorChatRequest
 from profiles.models import (
     Course,
     FacultyMentor,
@@ -23,13 +26,20 @@ from profiles.models import (
 from scoring.models import RiskModelVersion, RiskSnapshot
 
 from .models import (
+    ActionNote,
+    DataReviewRequest,
+    ExtensionRequest,
     PrivacyNoticeAcknowledgement,
     PrivacyRequest,
+    StudentActionProgress,
+    StudentAssignmentNote,
 )
 
 
 class StudentDataExportTests(TestCase):
     def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
         self.institution = Institution.objects.create(name='Privacy Campus')
         self.user = User.objects.create_user(
             username='privacy-student', password='safe-password-123',
@@ -196,7 +206,11 @@ class StudentDataExportTests(TestCase):
 
         fulfilled = admin_client.post(
             reverse('review_privacy_request', args=[privacy_request.pk]),
-            {'status': PrivacyRequest.STATUS_FULFILLED, 'confirm_erasure': 'yes'},
+            {
+                'status': PrivacyRequest.STATUS_FULFILLED,
+                'confirm_erasure': 'yes',
+                'confirm_subject': self.student.student_id,
+            },
         )
 
         self.assertRedirects(fulfilled, reverse('privacy_requests'))
@@ -222,3 +236,235 @@ class StudentDataExportTests(TestCase):
         acknowledgement.refresh_from_db()
         self.assertIsNone(acknowledgement.user_id)
         self.assertEqual(acknowledgement.subject_reference, f'user:{self.user.pk}')
+
+    def test_second_open_request_is_rejected_without_creating_a_row(self):
+        self.client.force_login(self.user)
+        first = self.client.post(reverse('privacy_requests'), {'confirm_request': 'yes'})
+        self.assertEqual(first.status_code, 302)
+        count = PrivacyRequest.objects.filter(requester=self.user).count()
+
+        second = self.client.post(reverse('privacy_requests'), {'confirm_request': 'yes'})
+
+        self.assertEqual(second.status_code, 302)
+        self.assertEqual(PrivacyRequest.objects.filter(requester=self.user).count(), count)
+        self.assertEqual(count, 1)
+
+    def test_owner_can_withdraw_requested_request_but_not_another_student_request(self):
+        student_request = PrivacyRequest.objects.create(
+            requester=self.user,
+            subject_reference=f'user:{self.user.pk}',
+            institution=self.institution,
+            status=PrivacyRequest.STATUS_REQUESTED,
+        )
+        other_user = User.objects.create_user(username='privacy-other', password='safe-password')
+        UserProfile.objects.create(user=other_user, role='student', institution=self.institution)
+        other_student = Student.objects.create(
+            student_id='PRIV-2',
+            name='Student Two',
+            institution=self.institution,
+            user=other_user,
+        )
+        other_request = PrivacyRequest.objects.create(
+            requester=other_user,
+            subject_reference=f'user:{other_user.pk}',
+            institution=self.institution,
+            status=PrivacyRequest.STATUS_REQUESTED,
+        )
+        self.client.force_login(self.user)
+
+        withdrawn = self.client.post(
+            reverse('withdraw_privacy_request', args=[student_request.pk])
+        )
+        self.assertEqual(withdrawn.status_code, 302)
+        student_request.refresh_from_db()
+        self.assertEqual(student_request.status, PrivacyRequest.STATUS_WITHDRAWN)
+        self.assertIsNotNone(student_request.resolved_at)
+        self.assertTrue(AuditEntry.objects.filter(
+            action='privacy.student_erasure_withdrawn',
+        ).exists())
+
+        denied = self.client.post(
+            reverse('withdraw_privacy_request', args=[other_request.pk])
+        )
+        self.assertEqual(denied.status_code, 404)
+        other_request.refresh_from_db()
+        self.assertEqual(other_request.status, PrivacyRequest.STATUS_REQUESTED)
+        self.assertTrue(Student.objects.filter(pk=other_student.pk).exists())
+
+    def test_student_only_withdraw_and_in_review_message(self):
+        privacy_request = PrivacyRequest.objects.create(
+            requester=self.user,
+            subject_reference=f'user:{self.user.pk}',
+            institution=self.institution,
+            status=PrivacyRequest.STATUS_REQUESTED,
+        )
+        privacy_request.status = PrivacyRequest.STATUS_IN_REVIEW
+        privacy_request.save(update_fields=['status'])
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse('withdraw_privacy_request', args=[privacy_request.pk])
+        )
+
+        self.assertEqual(response.status_code, 302)
+        privacy_request.refresh_from_db()
+        self.assertEqual(privacy_request.status, PrivacyRequest.STATUS_IN_REVIEW)
+
+    def test_admin_fulfilment_rejects_registration_number_mismatch(self):
+        privacy_request = PrivacyRequest.objects.create(
+            requester=self.user,
+            subject_reference=f'user:{self.user.pk}',
+            institution=self.institution,
+            status=PrivacyRequest.STATUS_REQUESTED,
+        )
+        admin = User.objects.create_user(username='privacy-admin-mismatch', password='safe-pass')
+        UserProfile.objects.create(user=admin, role='admin', institution=self.institution)
+        self.client.force_login(admin)
+        session = self.client.session
+        session['admin_mfa_verified'] = True
+        session.save()
+
+        response = self.client.post(
+            reverse('review_privacy_request', args=[privacy_request.pk]),
+            {
+                'status': PrivacyRequest.STATUS_FULFILLED,
+                'confirm_erasure': 'yes',
+                'confirm_subject': 'WRONG-ID',
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        privacy_request.refresh_from_db()
+        self.assertEqual(privacy_request.status, PrivacyRequest.STATUS_REQUESTED)
+        self.assertTrue(Student.objects.filter(pk=self.student.pk).exists())
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
+
+    def test_export_is_scoped_complete_logged_and_rate_limited(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        other_user = User.objects.create_user(username='privacy-second', password='safe-password')
+        UserProfile.objects.create(
+            user=other_user,
+            role='student',
+            institution=self.institution,
+        )
+        other_student = Student.objects.create(
+            student_id='PRIV-2',
+            name='Student Two',
+            institution=self.institution,
+            user=other_user,
+        )
+        AttendanceRecord.objects.create(
+            student=other_student,
+            course=self.course,
+            attended=1,
+            total=10,
+            percentage=10,
+            recorded_on='2026-10-03',
+        )
+        assignment = AssignmentSubmission.objects.create(
+            student=self.student,
+            course=self.course,
+            assignment_name='Owner assignment',
+            submitted=True,
+        )
+        StudentAssignmentNote.objects.create(
+            user=self.user,
+            assignment=assignment,
+            text='Student assignment note',
+        )
+        action = StudentActionProgress.objects.create(
+            student=self.student,
+            action_key='attendance-support',
+            status=StudentActionProgress.STATUS_IN_PROGRESS,
+        )
+        ActionNote.objects.create(
+            user=self.user,
+            action=action,
+            text='Student action note',
+        )
+        MentorChatRequest.objects.create(
+            student=self.student,
+            mentor=FacultyMentor.objects.first(),
+            institution=self.institution,
+            message='My own chat message',
+        )
+        DataReviewRequest.objects.create(
+            user=self.user,
+            factor='attendance',
+            message='Please review my attendance.',
+        )
+        ExtensionRequest.objects.create(
+            student=self.student,
+            assignment=assignment,
+            status=ExtensionRequest.STATUS_PENDING,
+        )
+        PrivacyRequest.objects.create(
+            requester=self.user,
+            subject_reference=f'user:{self.user.pk}',
+            institution=self.institution,
+            status=PrivacyRequest.STATUS_DECLINED,
+        )
+
+        intervention = Intervention.objects.filter(student=self.student).first()
+        intervention.identified_issue = 'Attendance concern'
+        intervention.action_agreed = 'Weekly check-in'
+        intervention.save(update_fields=['identified_issue', 'action_agreed'])
+
+        self.client.force_login(self.user)
+        for index in range(5):
+            response = self.client.get(reverse('export_my_student_data'))
+            self.assertEqual(response.status_code, 200)
+            if index == 0:
+                payload = json.loads(response.content)
+                self.assertEqual(payload['student']['student_id'], 'PRIV-1')
+                self.assertNotIn('PRIV-2', str(payload))
+                self.assertEqual(payload['interventions'][0]['identified_issue'], 'Attendance concern')
+                self.assertEqual(payload['interventions'][0]['action_agreed'], 'Weekly check-in')
+                self.assertEqual(payload['assignment_notes'][0]['text'], 'Student assignment note')
+                self.assertEqual(payload['action_notes'][0]['text'], 'Student action note')
+                self.assertEqual(payload['mentor_chat_requests'][0]['message'], 'My own chat message')
+                self.assertEqual(payload['data_review_requests'][0]['factor'], 'attendance')
+                self.assertEqual(payload['extension_requests'][0]['status'], 'pending')
+                self.assertIn('my-data-', response['Content-Disposition'])
+                self.assertTrue(response['Content-Disposition'].endswith('.json"'))
+
+        limited = self.client.get(reverse('export_my_student_data'))
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(
+            AuditEntry.objects.filter(
+                action='privacy.student_data_exported',
+                actor=self.user.username,
+            ).count(),
+            5,
+        )
+
+    def test_request_history_pills_dates_and_empty_state(self):
+        states = [
+            (PrivacyRequest.STATUS_REQUESTED, 'Pending review'),
+            (PrivacyRequest.STATUS_FULFILLED, 'Approved'),
+            (PrivacyRequest.STATUS_DECLINED, 'Declined'),
+            (PrivacyRequest.STATUS_WITHDRAWN, 'Withdrawn'),
+        ]
+        for status, _label in states:
+            PrivacyRequest.objects.create(
+                requester=self.user,
+                subject_reference=f'user:{self.user.pk}',
+                institution=self.institution,
+                status=status,
+                resolved_at=None if status in {
+                    PrivacyRequest.STATUS_REQUESTED,
+                    PrivacyRequest.STATUS_IN_REVIEW,
+                } else timezone.now(),
+            )
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse('privacy_requests'))
+
+        self.assertEqual(response.status_code, 200)
+        for label in ('Pending review', 'Approved', 'Declined', 'Withdrawn'):
+            self.assertContains(response, label)
+        self.assertContains(response, 'Your requests')
+        self.assertContains(response, 'Requested:')
+        self.assertContains(response, 'Decided:')

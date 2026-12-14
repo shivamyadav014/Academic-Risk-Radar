@@ -1,4 +1,6 @@
 {% extends 'riskapp/base.html' %}
+{% load intervention_dates %}
+{% load ui_copy %}
 
 {% block title %}{{ student.name }} | Academic Risk Radar{% endblock %}
 
@@ -11,7 +13,10 @@
     </div>
     <a class="button button-secondary" href="{% url 'index' %}">&larr; Back to students</a>
 </section>
-<div class="alert-box student-detail-notice">This is an early-support view. Risk information is not a disciplinary record or eligibility decision.</div>
+<aside class="mentor-guidance mentor-profile-guidance" role="note" aria-label="Support context">
+    <strong>Early-support view</strong>
+    <span>Risk information is not a disciplinary record or eligibility decision.</span>
+</aside>
 
 {% if user_role == 'mentor' %}
 <section class="mentor-chart-grid" aria-label="Mentee academic performance trends">
@@ -25,14 +30,14 @@
 <div class="card">
     <h2>Latest risk assessment</h2>
     {% if snapshot %}
-        <p><strong>Support signal:</strong> {% include 'riskapp/partials/band_badge.html' with band_class=snapshot.band band_label=snapshot.band|title %}
+        <p><strong>Support signal:</strong>{% if snapshot.status == 'insufficient_data' %} <span class="badge insufficient">Insufficient Data</span>{% else %} {% include 'riskapp/partials/band_badge.html' with band_class=snapshot.band band_label=snapshot.band|title %}{% endif %}
             <span class="muted">Computed {{ snapshot.computed_at }}</span></p>
         <h3>Ranked contributing factors</h3>
         {% if snapshot.contributing_factors.ranked %}
             <div class="factor-list">
                 {% for factor in snapshot.contributing_factors.ranked %}
                 <div class="risk-factor">
-                    <span>{{ factor.name|title }}: {{ factor.observed_value }}% <span class="muted">({{ factor.source_record_count }} source records)</span></span>
+                    <span>{{ factor.name|risk_factor_label }}: {{ factor.observed_value }}% <span class="muted">({{ factor.source_record_count }} source records)</span></span>
                     <strong>{{ factor.weighted_contribution }} risk points</strong>
                 </div>
                 {% endfor %}
@@ -228,13 +233,14 @@
     {% if risk_history %}
     <div class="table-wrap">
         <table>
-            <thead><tr><th>Computed</th><th>Support band</th><th>Risk score</th><th>Model version</th></tr></thead>
+            <thead><tr><th>Computed</th><th>Support band</th><th>Risk score</th><th>Scoring window</th><th>Model version</th></tr></thead>
             <tbody>
                 {% for past_snapshot in risk_history %}
                 <tr>
-                    <td>{{ past_snapshot.computed_at|date:"Y-m-d H:i" }}</td>
-                    <td>{% include 'riskapp/partials/band_badge.html' with band_class=past_snapshot.band band_label=past_snapshot.band|title %}</td>
-                    <td>{{ past_snapshot.score|floatformat:1 }}</td>
+                    <td>{{ past_snapshot.computed_at|date:"M j, Y H:i" }}</td>
+                    <td>{% if past_snapshot.status == 'insufficient_data' %}<span class="badge insufficient">Insufficient Data</span>{% else %}{% include 'riskapp/partials/band_badge.html' with band_class=past_snapshot.band band_label=past_snapshot.band|title %}{% endif %}</td>
+                    <td>{% if past_snapshot.status == 'insufficient_data' %}—{% else %}{{ past_snapshot.score|floatformat:1 }}{% endif %}</td>
+                    <td>{% with window=past_snapshot.contributing_factors.source_window %}{% if window.start and window.end %}{{ window.start }} to {{ window.end }}{% else %}Not recorded{% endif %}{% endwith %}</td>
                     <td>{{ past_snapshot.model_version.version_name }}</td>
                 </tr>
                 {% endfor %}
@@ -251,12 +257,12 @@
     <h2>Record mentoring intervention</h2>
     <form method="post" action="{% url 'record_intervention' student.id %}" class="mentor-intervention-form">
         {% csrf_token %}
-        <label>Intervention date<input type="date" name="intervention_date" value="{{ now|date:'Y-m-d' }}" required></label>
+        <label>Intervention date<input type="date" name="intervention_date" value="{{ now|date:'Y-m-d' }}" required><span class="mentor-field-help">Date format follows your browser settings.</span></label>
         <label>Intervention type<select name="action_type" required>{% for value, label in intervention_types %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
         <label>Identified issue<textarea name="identified_issue" rows="2" placeholder="What support need did the student describe?"></textarea></label>
         <label>Discussion summary<textarea name="summary" rows="3" placeholder="Summarize the conversation and context." required></textarea></label>
         <label>Action agreed with student<textarea name="action_agreed" rows="2" placeholder="Record the next step you agreed together."></textarea></label>
-        <label>Follow-up date<input type="datetime-local" name="follow_up_due_at"></label>
+        <label>Follow-up date and time<input type="datetime-local" name="follow_up_due_at"><span class="mentor-field-help">Optional. Choose the date and time in your local time.</span></label>
         <div class="mentor-intervention-actions"><button type="submit" name="status" value="planned">Save intervention</button><button class="button-secondary" type="submit" name="status" value="follow_up">Schedule follow-up</button><a class="mentor-row-action" href="{% url 'student_detail' student.id %}">Cancel</a></div>
     </form>
 </div>
@@ -268,19 +274,20 @@
         <ul>
             {% for intervention in interventions %}
                 <li>
-                    <strong>{{ intervention.get_action_type_display }}</strong> · {{ intervention.intervention_date|date:'M j, Y' }} — {{ intervention.summary }}
+                    <strong>{{ intervention.get_action_type_display }}</strong> · {{ intervention|intervention_session_date|date:'M j, Y' }} — {{ intervention.summary }}
                     {% if intervention.identified_issue %}<br><span class="muted">Issue: {{ intervention.identified_issue }}</span>{% endif %}
-                    {% if intervention.action_agreed %}<br><span class="muted">Agreed action: {{ intervention.action_agreed }}</span>{% elif intervention.outcome %}<br><span class="muted">Outcome: {{ intervention.outcome }}</span>{% endif %}
-                    <br><span class="muted">Status: {{ intervention.get_status_display }}</span>
+                    {% if intervention.action_agreed %}<br><span class="muted">Agreed action: {{ intervention.action_agreed }}</span>{% endif %}
+                    {% if intervention.outcome and intervention.outcome != intervention.action_agreed %}<br><span class="muted">Outcome: {{ intervention.outcome }}</span>{% endif %}
+                    <br><span class="muted">Status: {% if intervention.follow_up_due_at and not intervention.followed_up_at and intervention.follow_up_due_at < now %}Past due{% else %}{{ intervention.get_status_display }}{% endif %}</span>
                     {% if intervention.follow_up_due_at %}
-                        <br><span class="muted">Follow-up due: {{ intervention.follow_up_due_at|date:'Y-m-d H:i' }}</span>
-                        {% if not intervention.followed_up_at and can_intervene %}
-                        <form method="post" action="{% url 'record_follow_up' student.id intervention.id %}">
-                            {% csrf_token %}
-                            <input type="text" name="outcome" placeholder="Record follow-up outcome" required>
-                            <button type="submit">Record follow-up</button>
-                        </form>
-                        {% endif %}
+                        <br><span class="muted">Follow-up by: {{ intervention.follow_up_due_at|date:'M j, Y' }}</span>
+                    {% endif %}
+                    {% if not intervention.followed_up_at and intervention.status != 'completed' and can_intervene %}
+                    <form method="post" action="{% url 'record_follow_up' student.id intervention.id %}">
+                        {% csrf_token %}
+                        <label>Follow-up outcome<input type="text" name="outcome" placeholder="Record follow-up outcome" required></label>
+                        <button type="submit">Record outcome &amp; mark completed</button>
+                    </form>
                     {% endif %}
                 </li>
             {% endfor %}

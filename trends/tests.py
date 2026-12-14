@@ -109,10 +109,73 @@ class WeeklySignalTests(TestCase):
                 value=value,
                 source_record_count=1,
             )
-            for index, value in enumerate([100, 100, 100, 100, 100, 10])
+            for index, value in enumerate([100, 100, 100, 100, 100, 100, 10])
         ])
 
         results = calculate_rolling_baselines(
+            self.institution.pk,
+            student_ids={self.student.pk},
+            sudden_drop_k=1,
+            as_of=first_week + timedelta(weeks=6),
+        )
+        signal = WeeklySignal.objects.get(
+            student=self.student,
+            source=WeeklySignal.SOURCE_ATTENDANCE,
+            week_start=first_week + timedelta(weeks=6),
+        )
+        feature = results[self.student.pk][WeeklySignal.SOURCE_ATTENDANCE]
+
+        self.assertEqual(signal.baseline, 100)
+        self.assertEqual(signal.baseline_stddev, 0)
+        self.assertEqual(signal.previous_value, 100)
+        self.assertTrue(signal.sudden_drop)
+        self.assertTrue(feature['sudden_drop'])
+        self.assertEqual(feature['baseline'], 100)
+        self.assertEqual(feature['observation_count'], 6)
+
+    def test_sudden_drop_requires_six_prior_observations_and_ten_percent_drop(self):
+        first_week = date(2026, 9, 28)
+        WeeklySignal.objects.bulk_create([
+            WeeklySignal(
+                student=self.student,
+                institution=self.institution,
+                source=WeeklySignal.SOURCE_ATTENDANCE,
+                week_start=first_week + timedelta(weeks=index),
+                value=value,
+                source_record_count=1,
+            )
+            for index, value in enumerate([100, 100, 100, 100, 100, 100, 95])
+        ])
+
+        calculate_rolling_baselines(
+            self.institution.pk,
+            student_ids={self.student.pk},
+            sudden_drop_k=1,
+            as_of=first_week + timedelta(weeks=6),
+        )
+        signal = WeeklySignal.objects.get(
+            student=self.student,
+            source=WeeklySignal.SOURCE_ATTENDANCE,
+            week_start=first_week + timedelta(weeks=6),
+        )
+
+        self.assertFalse(signal.sudden_drop)
+
+    def test_sudden_drop_is_suppressed_without_six_prior_observations(self):
+        first_week = date(2026, 9, 28)
+        WeeklySignal.objects.bulk_create([
+            WeeklySignal(
+                student=self.student,
+                institution=self.institution,
+                source=WeeklySignal.SOURCE_ATTENDANCE,
+                week_start=first_week + timedelta(weeks=index),
+                value=value,
+                source_record_count=1,
+            )
+            for index, value in enumerate([100, 100, 100, 100, 100, 10])
+        ])
+
+        calculate_rolling_baselines(
             self.institution.pk,
             student_ids={self.student.pk},
             sudden_drop_k=1,
@@ -123,14 +186,8 @@ class WeeklySignalTests(TestCase):
             source=WeeklySignal.SOURCE_ATTENDANCE,
             week_start=first_week + timedelta(weeks=5),
         )
-        feature = results[self.student.pk][WeeklySignal.SOURCE_ATTENDANCE]
 
-        self.assertEqual(signal.baseline, 100)
-        self.assertEqual(signal.baseline_stddev, 0)
-        self.assertEqual(signal.previous_value, 100)
-        self.assertTrue(signal.sudden_drop)
-        self.assertTrue(feature['sudden_drop'])
-        self.assertEqual(feature['baseline'], 100)
+        self.assertFalse(signal.sudden_drop)
 
     def test_signal_refresh_and_window_query_counts_do_not_grow_per_student(self):
         students = [self.student]

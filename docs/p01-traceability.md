@@ -108,7 +108,7 @@ Neither performance acceptance criterion is certified at its specified scale.
 | Spec model | Status | Model evidence | Test |
 |---|---|---|---|
 | Student | Done | `profiles/models.py` — `Student` | `test_student_profile_shows_academic_sources_and_risk_history` |
-| Enrolment | Done | `profiles/models.py` — `Enrolment` | `test_student_profile_shows_academic_sources_and_risk_history` |
+| Enrolment | Done | `profiles/models.py` — `Enrolment`; System Administrator create/edit workflow in `riskapp/views.py` | `test_admin_can_create_and_update_student_enrolments`; `test_admin_cannot_create_duplicate_student_course_term_enrolment`; `test_admin_enrolment_form_rejects_invalid_student_id_and_mismatched_section`; `test_admin_cannot_view_or_edit_foreign_institution_enrolment`; `test_only_system_administrator_can_access_enrolment_management`; `test_student_academic_profile_shows_only_own_enrolments` |
 | Course | Done | `profiles/models.py` — `Course` | `test_instructor_detail_and_analytics_exclude_unassigned_course_data` |
 | Section | Done | `profiles/models.py` — `Section` | `test_instructor_dashboard_lists_assigned_sections` |
 | AttendanceRecord | Done | `ingestion/models.py` — `AttendanceRecord` | `test_csv_import_processes_valid_rows_and_quarantines_bad_rows` |
@@ -166,7 +166,7 @@ denials return JSON 403. Public `/api/docs/` and `/api/schema/` are tested in
 |---|---|---|---|
 | Risk distribution by course | Done | `riskapp/views.py`; `riskapp/templates/riskapp/analytics.html` | `test_analytics_filters_and_exports_only_the_role_scoped_results` |
 | Risk distribution by programme | Done | Analytics template includes programme distribution | `test_analytics_filters_and_exports_only_the_role_scoped_results` |
-| Risk distribution by semester | Done | Analytics template includes semester distribution | `test_analytics_filters_and_exports_only_the_role_scoped_results` |
+| Risk distribution by semester | Pending | Semester-based risk attribution is omitted until snapshots have reliable academic-term mapping; semester academic-performance reporting remains separate | No semester risk attribution is currently exposed |
 | Risk distribution by department | Done | Analytics template includes department distribution | `test_hod_dashboard_contains_only_department_students` |
 | Trend over time | Partial | `trends/services.py`; dashboard analytics views | `test_rolling_window_lag_and_sudden_drop_use_expected_values`; no dashboard-specific time-series response test |
 | Mentor response time and closure rate | Done | `riskapp/views.py`; `riskapp/templates/riskapp/analytics.html` | `test_mentor_inbox_filters_alerts_by_time_remaining`; `test_analytics_filters_and_exports_only_the_role_scoped_results` |
@@ -183,7 +183,7 @@ denials return JSON 403. Public `/api/docs/` and `/api/schema/` are tested in
 | Transactional email | Partial | `riskapp/tasks.py` uses Django `send_mail`; provider settings in `academic_risk_radar/settings.py` | `test_overdue_alert_escalation_notifies_department_head_in_app_and_email`; SMTP/provider delivery is not configured or verified |
 | Optional SMS for high severity only | Missing | `NotificationPreference.sms_high_severity` is only a preference field; no SMS sender found | no test |
 | Per-user digest preferences | Partial | `NotificationPreference` and digest handling in `riskapp/models.py`, `riskapp/tasks.py` | no direct test of daily/weekly digest delivery |
-| HoD escalation after acknowledgement SLA | Done | `escalate_overdue_alerts` in `riskapp/tasks.py`; Beat schedule in `academic_risk_radar/settings.py` | `test_overdue_alert_escalation_notifies_department_head_in_app_and_email` |
+| Mentor-to-HoD-to-Dean escalation when a case remains unacknowledged | Done | `escalate_overdue_alerts`, `escalate_unacknowledged_hod_cases`, and the 15-minute Beat schedules; HoD acknowledgement action in `riskapp/inbox.py` | `test_overdue_alert_escalation_notifies_department_head_in_app_and_email`; `test_unacknowledged_flag_is_escalated_to_hod_after_configured_hours`; `test_hod_acknowledgement_prevents_escalation_to_dean` |
 | Administrator-editable notification templates | Partial | `/admin-notifications/`; `NotificationTemplate` in `riskapp/models.py`; `riskapp/tasks.py` renders alert template | `test_admin_can_create_and_edit_tenant_notification_templates`; only alert templates are supported, not escalation/reminder templates |
 
 ## Section 12 — Integrations
@@ -228,7 +228,7 @@ denials return JSON 403. Public `/api/docs/` and `/api/schema/` are tested in
 | 1 | Ingests all four sources and quarantines malformed rows without failing the batch | Done | `ingestion/services.py`; `QuarantinedRecord` in `ingestion/models.py` | `test_source_adapters_import_valid_rows_and_quarantine_bad_rows`; `test_import_sample_imports_all_sources_and_quarantines_fixture_errors` |
 | 2 | Nightly scoring completes for 30,000 students in under 30 minutes | Missing | `scoring/tasks.py`; `scoring/management/commands/benchmark_scoring.py` | Clean local benchmark: 300 scored, 0 skipped, 6.791 s on SQLite; no 30,000-student result |
 | 3 | Every alert displays at least three ranked factors traceable to source records | Done | Scoring only creates evidence-backed alerts; mentor drawer links factors to source records | `test_scoring_does_not_create_alert_with_fewer_than_three_traceable_factors`; `test_mentor_student_detail_traces_ranked_factors_to_source_records` |
-| 4 | Mentor acknowledgement SLA and escalation demonstrably work | Done | `alerts/models.py`; `riskapp/tasks.py`; Beat schedule | `test_mentor_can_acknowledge_only_assigned_alert`; `test_overdue_alert_escalation_notifies_department_head_in_app_and_email` |
+| 4 | Mentor acknowledgement SLA escalates to HoD, then to Dean if HoD does not acknowledge | Done | `alerts/models.py`; `riskapp/tasks.py`; HoD acknowledgement in `riskapp/inbox.py`; Beat schedule | `test_mentor_can_acknowledge_only_assigned_alert`; `test_overdue_alert_escalation_notifies_department_head_in_app_and_email`; `test_unacknowledged_flag_is_escalated_to_hod_after_configured_hours`; `test_hod_acknowledgement_prevents_escalation_to_dean` |
 | 5 | Role isolation proven, including negative cases | Done | `governance/permissions.py`; role-scoped `riskapp/views.py` | `test_missing_role_group_denies_protected_view_and_queryset`; `test_student_queryset_contains_only_the_authenticated_student`; `test_admin_cannot_view_raw_marks`; `test_sysadmin_and_other_institution_cannot_open_student_risk_page` |
 | 6 | Dashboards render under 3 seconds at department scale | Partial | Role-scoped dashboard and analytics pages exist | At 300 SQLite students, Student dashboard 0.9029 s, HoD dashboard 0.0473 s, HoD analytics 0.0337 s via Django test client; department scale is unmeasured |
 | 7 | Weights change without code deploy, with history and rollback | Done | `/model-versions/`; `RiskModelVersion`; activation by selecting an existing version | `test_admin_workbench_and_model_version_actions`; `test_model_preview_aggregates_without_writing_and_matches_pure_engine` |

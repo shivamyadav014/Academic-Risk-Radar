@@ -8,6 +8,99 @@
     const palette = document.getElementById('command-palette');
     const paletteInput = document.getElementById('command-palette-input');
     const shortcutsDialog = document.getElementById('keyboard-shortcuts');
+    const topbarPopovers = Array.from(document.querySelectorAll('.topbar-popover'));
+
+    const notificationRegion = document.querySelector('[data-notification-poll]');
+    if (notificationRegion) {
+        let latestNotificationId = Number(notificationRegion.dataset.latestId || 0);
+        let pollingNotifications = false;
+
+        const showNotification = (notification, inboxUrl) => {
+            const toast = document.createElement('article');
+            toast.className = 'notification-toast';
+            const content = document.createElement('div');
+            const title = document.createElement('strong');
+            const message = document.createElement('p');
+            const link = document.createElement('a');
+            const dismiss = document.createElement('button');
+            title.textContent = notification.title;
+            message.textContent = notification.message;
+            link.href = inboxUrl;
+            link.textContent = 'View inbox';
+            dismiss.type = 'button';
+            dismiss.setAttribute('aria-label', 'Dismiss notification');
+            dismiss.textContent = 'Dismiss';
+            content.append(title, message, link);
+            toast.append(content, dismiss);
+            dismiss.addEventListener('click', () => toast.remove());
+            notificationRegion.append(toast);
+            window.setTimeout(() => toast.remove(), 10000);
+        };
+
+        const pollNotifications = async () => {
+            if (pollingNotifications || document.hidden) return;
+            pollingNotifications = true;
+            try {
+                const url = new URL(notificationRegion.dataset.updatesUrl, window.location.href);
+                url.searchParams.set('after', String(latestNotificationId));
+                const response = await fetch(url, {
+                    credentials: 'same-origin',
+                    headers: { Accept: 'application/json' },
+                    cache: 'no-store',
+                });
+                if (!response.ok) throw new Error(`Notification polling failed (${response.status}).`);
+                const payload = await response.json();
+                if (!Number.isInteger(payload.latest_id) || !Array.isArray(payload.notifications)) {
+                    throw new Error('Notification polling returned an invalid response.');
+                }
+                latestNotificationId = payload.latest_id;
+                const badge = document.getElementById('notification-count');
+                if (badge && Number.isInteger(payload.unread_count)) {
+                    badge.textContent = String(payload.unread_count);
+                    badge.hidden = payload.unread_count === 0;
+                    badge.setAttribute('aria-label', `${payload.unread_count} unread notifications`);
+                }
+                payload.notifications.forEach((notification) => {
+                    showNotification(notification, payload.inbox_url);
+                });
+            } catch (error) {
+                console.warn('New notifications could not be checked.', error);
+            } finally {
+                pollingNotifications = false;
+            }
+        };
+
+        window.setInterval(pollNotifications, 20000);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) pollNotifications();
+        });
+    }
+
+    document.addEventListener('click', (event) => {
+        if (!(event.target instanceof Node)) return;
+        topbarPopovers.forEach((popover) => {
+            if (popover.open && !popover.contains(event.target)) popover.open = false;
+        });
+    });
+
+    const dashboardDataNotice = document.querySelector('[data-dashboard-data-notice]');
+    if (dashboardDataNotice) {
+        const studentId = document.querySelector('[data-student-id]')?.dataset.studentId || 'student';
+        const storageKey = `student-dashboard-data-notice-dismissed:${studentId}`;
+        try {
+            if (window.sessionStorage.getItem(storageKey) === '1') {
+                dashboardDataNotice.hidden = true;
+            }
+        } catch (_) {}
+        document.addEventListener('click', (event) => {
+            if (!(event.target instanceof Element)) return;
+            if (!event.target.closest('[data-dismiss-dashboard-notice]')) return;
+            dashboardDataNotice.hidden = true;
+            try {
+                window.sessionStorage.setItem(storageKey, '1');
+            } catch (_) {}
+        });
+    }
 
     document.querySelectorAll('[data-password-toggle]').forEach((button) => {
         const passwordInput = button.parentElement?.querySelector('input');
@@ -23,6 +116,67 @@
             hiddenIcon?.toggleAttribute('hidden', showPassword);
             visibleIcon?.toggleAttribute('hidden', !showPassword);
         });
+    });
+
+    document.querySelectorAll('[data-admin-user-form]').forEach((form) => {
+        const roleField = form.querySelector('[name="role"]');
+        const studentSection = form.querySelector('[data-student-profile]');
+        const profileAction = form.querySelector('[name="student_profile_action"]');
+        const existingStudentFields = form.querySelector('[data-existing-student-fields]');
+        const newStudentFields = form.querySelector('[data-new-student-fields]');
+        if (!(roleField instanceof HTMLSelectElement) || !studentSection) return;
+
+        const updateStudentFields = () => {
+            const isStudent = roleField.value === 'student';
+            const creatingProfile = profileAction instanceof HTMLSelectElement
+                && profileAction.value === 'create';
+            studentSection.disabled = !isStudent;
+            studentSection.hidden = !isStudent;
+            if (existingStudentFields) existingStudentFields.hidden = creatingProfile;
+            if (newStudentFields) newStudentFields.hidden = !creatingProfile;
+        };
+
+        roleField.addEventListener('change', updateStudentFields);
+        profileAction?.addEventListener('change', updateStudentFields);
+        updateStudentFields();
+    });
+
+    document.querySelectorAll('[data-account-directory]').forEach((directory) => {
+        const rows = Array.from(directory.querySelectorAll('[data-account-row]'));
+        const roleButtons = Array.from(document.querySelectorAll('[data-account-role-filter]'));
+        const searchField = directory.querySelector('[data-account-search]');
+        const countLabel = directory.querySelector('[data-account-count]');
+        const emptyState = directory.querySelector('[data-account-empty]');
+        let selectedRole = 'all';
+
+        const applyAccountFilters = () => {
+            const query = searchField instanceof HTMLInputElement
+                ? searchField.value.trim().toLocaleLowerCase()
+                : '';
+            let visibleCount = 0;
+            rows.forEach((row) => {
+                const matchesRole = selectedRole === 'all' || row.dataset.role === selectedRole;
+                const matchesSearch = !query || (row.dataset.search || '').toLocaleLowerCase().includes(query);
+                row.hidden = !(matchesRole && matchesSearch);
+                if (!row.hidden) visibleCount += 1;
+            });
+            if (countLabel) {
+                countLabel.textContent = `${visibleCount} account${visibleCount === 1 ? '' : 's'} shown`;
+            }
+            if (emptyState) emptyState.hidden = visibleCount > 0;
+            roleButtons.forEach((button) => {
+                button.setAttribute('aria-pressed', String(button.dataset.accountRoleFilter === selectedRole));
+            });
+        };
+
+        roleButtons.forEach((button) => {
+            button.addEventListener('click', () => {
+                selectedRole = button.dataset.accountRoleFilter || 'all';
+                applyAccountFilters();
+            });
+        });
+        searchField?.addEventListener('input', applyAccountFilters);
+        applyAccountFilters();
     });
 
     document.querySelectorAll('[data-photo-carousel]').forEach((carousel) => {
@@ -316,8 +470,16 @@
             return;
         }
         if (event.key === 'Escape') {
+            const dialogWasOpen = Boolean(palette?.open || shortcutsDialog?.open);
             if (palette?.open) palette.close();
             if (shortcutsDialog?.open) shortcutsDialog.close();
+            if (!dialogWasOpen) {
+                const openPopovers = topbarPopovers.filter((popover) => popover.open);
+                openPopovers.forEach((popover) => {
+                    popover.open = false;
+                });
+                openPopovers[0]?.querySelector('summary')?.focus();
+            }
             closeDrawer();
             closeMobileNav();
             return;
@@ -431,7 +593,11 @@
             }
             modal.showModal();
             modal.querySelector('button')?.focus();
+            modal.addEventListener('close', () => trigger.focus(), { once: true });
         });
+    });
+    document.querySelectorAll('[data-dialog-cancel]').forEach((button) => {
+        button.addEventListener('click', () => button.closest('dialog')?.close());
     });
 
     document.querySelectorAll('.chart-card__table-toggle').forEach((toggle) => {
@@ -442,8 +608,10 @@
                 return;
             }
             const expanded = toggle.getAttribute('aria-expanded') === 'true';
-            toggle.setAttribute('aria-expanded', String(!expanded));
-            table.hidden = expanded;
+            const shouldExpand = !expanded;
+            toggle.setAttribute('aria-expanded', String(shouldExpand));
+            table.hidden = !shouldExpand;
+            toggle.textContent = shouldExpand ? toggle.dataset.hideLabel : toggle.dataset.showLabel;
         });
     });
 
@@ -464,8 +632,67 @@
                     String(button.dataset.alertView === toggle.dataset.alertView),
                 );
             });
+            refreshAlertSelectionControls();
         });
     });
+
+    const alertSelectionToggle = document.querySelector('[data-alert-select-all]');
+    const alertCheckboxes = Array.from(document.querySelectorAll('[data-alert-checkbox]'));
+    const alertTableView = document.getElementById('alert-table-view');
+    const alertCardView = document.getElementById('alert-card-view');
+    const alertBulkButtons = document.querySelectorAll('[data-alert-bulk-button]');
+
+    function activeAlertView() {
+        if (alertCardView && !alertCardView.hidden) return alertCardView;
+        return alertTableView;
+    }
+
+    function refreshAlertSelectionControls() {
+        if (!alertTableView || !alertCardView) return;
+        const activeView = activeAlertView();
+        alertCheckboxes.forEach((checkbox) => {
+            checkbox.disabled = !activeView?.contains(checkbox);
+        });
+        const available = alertCheckboxes.filter(
+            (checkbox) => !checkbox.disabled,
+        );
+        const selected = available.filter((checkbox) => checkbox.checked).length;
+        alertBulkButtons.forEach((button) => {
+            const disabled = available.length === 0 || selected === 0;
+            button.disabled = disabled;
+            button.setAttribute('aria-disabled', String(disabled));
+        });
+        if (alertSelectionToggle) {
+            alertSelectionToggle.checked = available.length > 0 && selected === available.length;
+            alertSelectionToggle.indeterminate = selected > 0 && selected < available.length;
+        }
+    }
+
+    alertCheckboxes.forEach((checkbox) => {
+        checkbox.addEventListener('change', () => {
+            alertCheckboxes.forEach((peer) => {
+                if (peer.dataset.alertId === checkbox.dataset.alertId) {
+                    peer.checked = checkbox.checked;
+                }
+            });
+            refreshAlertSelectionControls();
+        });
+    });
+
+    alertSelectionToggle?.addEventListener('change', () => {
+        const activeView = activeAlertView();
+        alertCheckboxes.forEach((checkbox) => {
+            if (activeView?.contains(checkbox) && !checkbox.disabled) {
+                alertCheckboxes.forEach((peer) => {
+                    if (peer.dataset.alertId === checkbox.dataset.alertId) {
+                        peer.checked = alertSelectionToggle.checked;
+                    }
+                });
+            }
+        });
+        refreshAlertSelectionControls();
+    });
+    refreshAlertSelectionControls();
 
     document.addEventListener('keydown', (event) => {
         if (event.key !== 'Tab' || !activeDrawer) return;
@@ -535,6 +762,7 @@
                 });
                 rows.forEach((row) => body.append(row));
                 header.setAttribute('aria-sort', direction);
+                table.dispatchEvent(new Event('table:sorted'));
             });
         });
     });
@@ -543,6 +771,10 @@
     if (chartCanvases.length && typeof window.Chart !== 'function') {
         console.error('Charts could not be loaded; use the corresponding data tables instead.');
     } else {
+        const mentorPortal = root.dataset.role === 'mentor';
+        if (mentorPortal) {
+            window.Chart.defaults.font.size = Math.max(13, window.Chart.defaults.font.size);
+        }
         const chartStyles = window.getComputedStyle(root);
         const chartColors = {
             primary: chartStyles.getPropertyValue('--color-primary').trim(),
@@ -577,6 +809,16 @@
                     maintainAspectRatio: false,
                     plugins: {
                         legend: { position: 'bottom', labels: { color: chartColors.text } },
+                        tooltip: {
+                            callbacks: {
+                                label(context) {
+                                    const label = config.type === 'doughnut'
+                                        ? context.label
+                                        : (context.dataset.label || context.label || '');
+                                    return `${label}: ${context.formattedValue}${config.tooltipSuffix ?? ''}`;
+                                },
+                            },
+                        },
                     },
                 };
                 if (config.stacked) {
@@ -585,12 +827,22 @@
                             stacked: true,
                             ticks: { color: chartColors.text },
                             grid: { color: chartColors.border },
+                            title: {
+                                display: Boolean(config.xAxisTitle),
+                                text: config.xAxisTitle,
+                                color: chartColors.text,
+                            },
                         },
                         y: {
                             stacked: true,
                             beginAtZero: true,
-                            ticks: { color: chartColors.text },
+                            ticks: { color: chartColors.text, precision: config.integerAxis ? 0 : undefined },
                             grid: { color: chartColors.border },
+                            title: {
+                                display: Boolean(config.yAxisTitle),
+                                text: config.yAxisTitle,
+                                color: chartColors.text,
+                            },
                         },
                     };
                 } else if (config.type !== 'doughnut') {
@@ -598,11 +850,21 @@
                         x: {
                             ticks: { color: chartColors.text },
                             grid: { color: chartColors.border },
+                            title: {
+                                display: Boolean(config.xAxisTitle),
+                                text: config.xAxisTitle,
+                                color: chartColors.text,
+                            },
                         },
                         y: {
                             beginAtZero: true,
-                            ticks: { color: chartColors.text },
+                            ticks: { color: chartColors.text, precision: config.integerAxis ? 0 : undefined },
                             grid: { color: chartColors.border },
+                            title: {
+                                display: Boolean(config.yAxisTitle),
+                                text: config.yAxisTitle,
+                                color: chartColors.text,
+                            },
                         },
                     };
                 }
@@ -620,28 +882,160 @@
     const menteeSearch = document.querySelector('[data-mentor-search]');
     const menteeRiskFilter = document.querySelector('[data-mentor-risk-filter]');
     const menteeTrendFilter = document.querySelector('[data-mentor-trend-filter]');
-    if (menteeSearch && menteeRiskFilter && menteeTrendFilter) {
-        const menteeRows = Array.from(document.querySelectorAll('[data-mentor-row]'));
+    const menteeSort = document.querySelector('[data-mentor-sort]');
+    const menteeTable = document.querySelector('.mentor-table');
+    if (menteeSearch && menteeRiskFilter && menteeTrendFilter && menteeTable) {
+        const menteeBody = menteeTable.tBodies[0];
         const noMenteeResults = document.querySelector('[data-mentor-no-results]');
+        const noAssignedMentees = menteeBody?.querySelector('[data-mentor-empty-row]');
+        const pageInfo = document.querySelector('[data-mentor-page-info]');
+        const pageControls = document.querySelector('[data-mentor-page-controls]');
+        const pageNumber = document.querySelector('[data-mentor-page-number]');
+        const previousPage = document.querySelector('[data-mentor-page-previous]');
+        const nextPage = document.querySelector('[data-mentor-page-next]');
+        const pageSize = 8;
+        let currentPage = 1;
+        if (!menteeBody || !pageInfo || !pageControls || !pageNumber || !previousPage || !nextPage) return;
+
         const filterMentees = () => {
             const query = menteeSearch.value.trim().toLocaleLowerCase();
-            let visible = 0;
-            menteeRows.forEach((row) => {
-                const matches = row.dataset.search.includes(query)
-                    && (menteeRiskFilter.value === 'all' || row.dataset.risk === menteeRiskFilter.value)
-                    && (menteeTrendFilter.value === 'all' || row.dataset.trend === menteeTrendFilter.value);
-                row.hidden = !matches;
-                if (matches) visible += 1;
+            const matchingRows = Array.from(menteeBody.querySelectorAll('[data-mentor-row]')).filter((row) => (
+                row.dataset.search.includes(query)
+                && (menteeRiskFilter.value === 'all' || row.dataset.risk === menteeRiskFilter.value)
+                && (menteeTrendFilter.value === 'all' || row.dataset.trend === menteeTrendFilter.value)
+            ));
+            const totalRows = menteeBody.querySelectorAll('[data-mentor-row]').length;
+            const pageCount = Math.max(1, Math.ceil(matchingRows.length / pageSize));
+            currentPage = Math.min(currentPage, pageCount);
+            const firstRow = (currentPage - 1) * pageSize;
+            const visibleRows = new Set(matchingRows.slice(firstRow, firstRow + pageSize));
+            Array.from(menteeBody.querySelectorAll('[data-mentor-row]')).forEach((row) => {
+                row.hidden = !visibleRows.has(row);
             });
-            if (noMenteeResults) noMenteeResults.hidden = visible > 0;
+            if (noAssignedMentees) noAssignedMentees.hidden = totalRows > 0;
+            if (noMenteeResults) noMenteeResults.hidden = totalRows === 0 || matchingRows.length > 0;
+            pageControls.hidden = matchingRows.length <= pageSize;
+            pageInfo.textContent = matchingRows.length
+                ? `Showing ${firstRow + 1}–${Math.min(firstRow + pageSize, matchingRows.length)} of ${matchingRows.length} mentees`
+                : 'Showing 0 mentees';
+            pageNumber.textContent = `Page ${currentPage} of ${pageCount}`;
+            previousPage.disabled = currentPage <= 1;
+            nextPage.disabled = currentPage >= pageCount;
         };
-        menteeSearch.addEventListener('input', filterMentees);
-        menteeRiskFilter.addEventListener('change', filterMentees);
-        menteeTrendFilter.addEventListener('change', filterMentees);
+        const resetAndFilter = () => {
+            currentPage = 1;
+            filterMentees();
+        };
+        menteeSearch.addEventListener('input', resetAndFilter);
+        menteeRiskFilter.addEventListener('change', resetAndFilter);
+        menteeTrendFilter.addEventListener('change', resetAndFilter);
+        menteeSort?.addEventListener('change', () => {
+            if (!menteeSort.value) return;
+            const [columnIndexValue, direction] = menteeSort.value.split(':');
+            const sortButton = menteeTable.querySelectorAll('thead th .table-sort')[Number(columnIndexValue)];
+            const header = sortButton?.closest('th');
+            if (!sortButton || !header) {
+                console.error('The selected mentee sort is unavailable.');
+                menteeSort.value = '';
+                return;
+            }
+            const currentDirection = header.getAttribute('aria-sort');
+            if (direction === 'descending' && !currentDirection) {
+                sortButton.click();
+                sortButton.click();
+            } else if (currentDirection !== direction) {
+                sortButton.click();
+            } else {
+                resetAndFilter();
+            }
+            menteeSort.value = '';
+        });
+        previousPage.addEventListener('click', () => {
+            currentPage = Math.max(1, currentPage - 1);
+            filterMentees();
+        });
+        nextPage.addEventListener('click', () => {
+            currentPage += 1;
+            filterMentees();
+        });
+        menteeTable.addEventListener('table:sorted', resetAndFilter);
+        filterMentees();
     }
+
+    document.querySelectorAll('[data-row-href]').forEach((row) => {
+        const navigateToRow = () => {
+            if (row.dataset.rowHref) window.location.assign(row.dataset.rowHref);
+        };
+        row.addEventListener('click', (event) => {
+            if (event.target instanceof Element && event.target.closest('a, button, input, select, textarea')) return;
+            navigateToRow();
+        });
+        row.addEventListener('keydown', (event) => {
+            if (event.target !== row || (event.key !== 'Enter' && event.key !== ' ')) return;
+            event.preventDefault();
+            navigateToRow();
+        });
+    });
+
+    const mentorActionDialog = document.getElementById('mentor-action-confirm');
+    const mentorActionDialogMessage = mentorActionDialog?.querySelector('[data-mentor-confirm-message]');
+    const mentorActionDialogSubmit = mentorActionDialog?.querySelector('[data-mentor-confirm-submit]');
+    let pendingMentorActionForm = null;
+    let pendingMentorActionSubmitter = null;
+    let mentorActionDialogOpener = null;
+
+    document.querySelectorAll('form[data-mentor-confirm]').forEach((form) => {
+        form.addEventListener('submit', (event) => {
+            if (form.dataset.confirmConfirmed === 'true') {
+                return;
+            }
+            event.preventDefault();
+            if (
+                !(mentorActionDialog instanceof HTMLDialogElement)
+                || !(mentorActionDialogMessage instanceof HTMLElement)
+                || !(mentorActionDialogSubmit instanceof HTMLButtonElement)
+            ) {
+                console.error('The mentor action confirmation dialog is unavailable.');
+                return;
+            }
+            pendingMentorActionForm = form;
+            pendingMentorActionSubmitter = event.submitter;
+            mentorActionDialogOpener = event.submitter instanceof HTMLElement ? event.submitter : form;
+            mentorActionDialogMessage.textContent = form.dataset.mentorConfirm;
+            mentorActionDialogSubmit.textContent = event.submitter?.textContent?.trim() || 'Continue';
+            if (!mentorActionDialog.open) mentorActionDialog.showModal();
+            mentorActionDialogSubmit.focus();
+        });
+    });
+
+    if (mentorActionDialog instanceof HTMLDialogElement) {
+        mentorActionDialog.addEventListener('close', () => {
+            if (mentorActionDialogOpener?.isConnected) mentorActionDialogOpener.focus();
+            mentorActionDialogOpener = null;
+            pendingMentorActionForm = null;
+            pendingMentorActionSubmitter = null;
+            if (mentorActionDialogSubmit instanceof HTMLButtonElement) {
+                mentorActionDialogSubmit.textContent = 'Continue';
+            }
+        });
+    }
+
+    mentorActionDialogSubmit?.addEventListener('click', () => {
+        const form = pendingMentorActionForm;
+        const submitter = pendingMentorActionSubmitter;
+        if (!(form instanceof HTMLFormElement) || !(mentorActionDialog instanceof HTMLDialogElement)) return;
+        form.dataset.confirmConfirmed = 'true';
+        mentorActionDialog.close();
+        form.requestSubmit(submitter || undefined);
+    });
 
     document.querySelectorAll('form[method="post"]').forEach((form) => {
         form.addEventListener('submit', (event) => {
+            if (form.dataset.confirmConfirmed === 'true') {
+                delete form.dataset.confirmConfirmed;
+            } else if (form.hasAttribute('data-mentor-confirm')) {
+                return;
+            }
             const confirmation = event.submitter?.dataset.confirm;
             if (confirmation && !window.confirm(confirmation)) {
                 event.preventDefault();

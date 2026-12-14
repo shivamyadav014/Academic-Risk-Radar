@@ -63,12 +63,43 @@ def _date(value: str, column: str, optional: bool = False) -> date | None:
         return None
     if not value:
         raise ValueError(f'{column} is required.')
+    slash_date = re.fullmatch(r'(\d{1,2})/(\d{1,2})/(\d{4})', value)
+    if slash_date:
+        first, second, year = (int(part) for part in slash_date.groups())
+        if first <= 12:
+            month, day = first, second
+        elif second <= 12:
+            day, month = first, second
+        else:
+            raise ValueError(
+                f'{column} must be a valid calendar date in MM/DD/YYYY, '
+                'unambiguous DD/MM/YYYY, DD-MM-YYYY, or YYYY-MM-DD format.'
+            )
+        try:
+            return date(year, month, day)
+        except ValueError as exc:
+            raise ValueError(
+                f'{column} must be a valid calendar date in MM/DD/YYYY, '
+                'unambiguous DD/MM/YYYY, DD-MM-YYYY, or YYYY-MM-DD format.'
+            ) from exc
+    if re.fullmatch(r'\d{2}-\d{2}-\d{4}', value):
+        day, month, year = (int(part) for part in value.split('-'))
+        try:
+            return date(year, month, day)
+        except ValueError as exc:
+            raise ValueError(f'{column} must be a valid calendar date in DD-MM-YYYY format.') from exc
     if not re.fullmatch(r'\d{4}-\d{2}-\d{2}(?: 00:00:00)?', value):
-        raise ValueError(f'{column} must use YYYY-MM-DD format.')
+        raise ValueError(
+            f'{column} must use MM/DD/YYYY, unambiguous DD/MM/YYYY, '
+            'DD-MM-YYYY, or YYYY-MM-DD format.'
+        )
     try:
         return date.fromisoformat(value[:10])
     except ValueError as exc:
-        raise ValueError(f'{column} must be a valid calendar date in YYYY-MM-DD format.') from exc
+        raise ValueError(
+            f'{column} must be a valid calendar date in MM/DD/YYYY, '
+            'unambiguous DD/MM/YYYY, DD-MM-YYYY, or YYYY-MM-DD format.'
+        ) from exc
 
 
 def _integer(row: dict[str, str], column: str, minimum: int = 0) -> int:
@@ -412,6 +443,15 @@ def import_source_file(uploaded_file, source_type: str, actor: str, user=None) -
     log.quarantined_records = len(quarantined_rows)
     log.status = 'partial' if quarantined_rows else 'success'
     log.save(update_fields=['processed_records', 'quarantined_records', 'status'])
+
+    if source_type == 'lms' and processed_count:
+        from riskapp.lms_activity import invalidate_summary_for_user
+
+        for user_id in {
+            prepared.record.student.user_id
+            for prepared in prepared_by_identity.values()
+        }:
+            invalidate_summary_for_user(user_id)
 
     from riskapp.services import notify_low_attendance_students, record_audit
 

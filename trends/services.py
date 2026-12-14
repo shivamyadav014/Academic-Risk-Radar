@@ -99,9 +99,14 @@ def refresh_weekly_signals(
     )
     weekly_rows = []
     for source, model, date_field, value_expression in definitions:
-        rows = _source_queryset(
+        source_queryset = _source_queryset(
             model, date_field, institution_id, student_ids, as_of
-        ).annotate(
+        )
+        if source == WeeklySignal.SOURCE_ATTENDANCE:
+            source_queryset = source_queryset.filter(total__gt=0)
+        elif source == WeeklySignal.SOURCE_ASSESSMENT:
+            source_queryset = source_queryset.filter(max_score__gt=0)
+        rows = source_queryset.annotate(
             value=value_expression,
             source_record_count=Count('pk'),
         )
@@ -134,13 +139,21 @@ def calculate_rolling_baselines(
     *,
     student_ids: set[int] | None = None,
     sudden_drop_k: float = 3.0,
+    minimum_observations: int = 6,
     as_of: date | None = None,
 ) -> dict[int, dict[str, dict[str, float | bool | str | None]]]:
     """Apply six-row rolling statistics and lag using database windows."""
     if not math.isfinite(sudden_drop_k) or sudden_drop_k <= 0:
         raise ValueError('The sudden-drop standard deviation multiplier must be positive.')
+    if minimum_observations < 1:
+        raise ValueError('The minimum weekly observation count must be positive.')
     as_of = as_of or timezone.localdate()
-    signals = WeeklySignal.objects.filter(institution_id=institution_id)
+    current_week = as_of - timedelta(days=as_of.weekday())
+    signals = WeeklySignal.objects.filter(
+        institution_id=institution_id,
+        source_record_count__gt=0,
+        week_start__lte=current_week,
+    )
     if student_ids is not None:
         signals = signals.filter(student_id__in=student_ids)
     partition_by = [F('student_id'), F('source')]
@@ -160,6 +173,12 @@ def calculate_rolling_baselines(
         )
 
     rolling = signals.annotate(
+        previous_observation_count=Window(
+            Count('previous_value'),
+            partition_by=partition_by,
+            order_by=order_by,
+            frame=ROLLING_WINDOW,
+        ),
         rolling_baseline=Window(
             Avg('previous_value'),
             partition_by=partition_by,
@@ -183,8 +202,20 @@ def calculate_rolling_baselines(
     ).annotate(
         is_sudden_drop=Case(
             When(
-                value__lt=ExpressionWrapper(
-                    F('rolling_baseline') - Value(sudden_drop_k) * F('rolling_stddev'),
+                previous_observation_count__gte=minimum_observations,
+                rolling_baseline__gt=0,
+                value__lte=ExpressionWrapper(
+                    F('rolling_baseline') - Greatest(
+                        ExpressionWrapper(
+                            Value(sudden_drop_k) * F('rolling_stddev'),
+                            output_field=FloatField(),
+                        ),
+                        ExpressionWrapper(
+                            F('rolling_baseline') * Value(0.10),
+                            output_field=FloatField(),
+                        ),
+                        output_field=FloatField(),
+                    ),
                     output_field=FloatField(),
                 ),
                 then=Value(True),
@@ -197,7 +228,6 @@ def calculate_rolling_baselines(
     updated = []
     latest: dict[int, dict[str, dict[str, float | bool | str | None]]] = {}
     recent_sudden_drops: dict[tuple[int, str], str] = {}
-    current_week = as_of - timedelta(days=as_of.weekday())
     recent_cutoff = current_week - timedelta(weeks=3)
     for signal in rolling:
         signal.baseline = signal.rolling_baseline
@@ -212,6 +242,7 @@ def calculate_rolling_baselines(
             'baseline': round(signal.baseline, 2) if signal.baseline is not None else None,
             'stddev': round(signal.baseline_stddev, 2) if signal.baseline_stddev is not None else None,
             'previous': round(signal.previous_value, 2) if signal.previous_value is not None else None,
+            'observation_count': signal.previous_observation_count,
             'week_start': signal.week_start.isoformat(),
         }
     for student_id, source_signals in latest.items():

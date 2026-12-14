@@ -1,1 +1,7 @@
 {% extends 'riskapp/student/section.html' %}
+{% load static %}
+
+{% block extra_head %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'riskapp/css/lms_activity.css' %}?v=7">
+{% endblock %}

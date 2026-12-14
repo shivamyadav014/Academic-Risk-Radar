@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import math
 from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Avg, Count, ExpressionWrapper, F, FloatField, Max, Q, Sum, Window
+from django.db.models import Avg, Count, ExpressionWrapper, F, FloatField, Q, Sum, Window
 from django.db.models.functions import RowNumber
 from django.utils import timezone
 
@@ -20,12 +21,12 @@ from ingestion.models import (
 from profiles.models import FacultyMentor, Student, UserProfile
 from scoring.models import RiskModelVersion, RiskSnapshot
 
-from .models import (
+from ..models import (
     Message,
     Notification,
 )
-from .request_context import current_request_ip
-from .risk_engine import detect_deterioration, score_risk
+from ..request_context import current_request_ip
+from ..risk_engine import detect_deterioration, score_risk
 
 LMS_EXPECTED_MONTHLY_ACTIVITY = 20
 SCORING_BATCH_SIZE = 500
@@ -56,7 +57,7 @@ def notify_low_attendance_students(student_ids: set[int]) -> int:
 
     from django.contrib.contenttypes.models import ContentType
 
-    from .inbox import _create_inbox_message
+    from ..inbox import _create_inbox_message
 
     attendance_totals = AttendanceRecord.objects.filter(
         student_id__in=student_ids,
@@ -406,7 +407,7 @@ def _source_record_refs(model, date_field, student_ids, recent_start, recent_end
     students_with_records = {
         student_id
         for student_id, record in aggregates.items()
-        if record.get('recent_count') or record.get('all_count')
+        if record.get('recent_count')
     }
     if not students_with_records:
         return {}
@@ -423,9 +424,10 @@ def _source_record_refs(model, date_field, student_ids, recent_start, recent_end
             f'{date_field}__lt': recent_end,
         },
     )
-    historical_students = students_with_records - recent_students
-    if historical_students:
-        conditions |= Q(student_id__in=historical_students)
+    if model is AttendanceRecord:
+        conditions &= Q(total__gt=0)
+    elif model is AssessmentRecord:
+        conditions &= Q(max_score__gt=0)
 
     references = {}
     rows = model.objects.filter(
@@ -467,13 +469,15 @@ def score_students(
     students=None,
     model: RiskModelVersion | None = None,
     run_key: str | None = None,
+    *,
+    allow_same_day: bool = False,
 ) -> dict[str, int]:
-    """Score a cohort with grouped queries rather than one query per student."""
+    """Score a cohort; same-day rescoring is opt-in and limited to one student."""
     now = timezone.now()
     today = timezone.localdate()
-    recent_start = today - timedelta(days=30)
+    recent_start = today - timedelta(days=29)
     recent_end = today + timedelta(days=1)
-    baseline_start = today - timedelta(days=60)
+    baseline_start = recent_start - timedelta(days=30)
     roster = Student.objects.select_for_update(of=('self',)).select_related('mentor')
     if students is not None:
         roster = roster.filter(pk__in=students)
@@ -481,7 +485,9 @@ def score_students(
         'id', 'student_id', 'name', 'mentor_id', 'mentor__user_id', 'institution_id'
     ))
     if not roster_rows:
-        return {'scored': 0, 'skipped': 0, 'alerts': 0}
+        return {'scored': 0, 'insufficient': 0, 'skipped': 0, 'alerts': 0}
+    if allow_same_day and (students is None or len(roster_rows) != 1):
+        raise ValueError('Same-day rescoring requires exactly one explicitly selected student.')
     mentor_user_ids = {
         student.pk: student.mentor.user_id if student.mentor_id else None
         for student in roster_rows
@@ -490,7 +496,7 @@ def score_students(
     if model is None:
         institution_ids = {student.institution_id for student in roster_rows}
         if len(institution_ids) > 1:
-            totals = {'scored': 0, 'skipped': 0, 'alerts': 0}
+            totals = {'scored': 0, 'insufficient': 0, 'skipped': 0, 'alerts': 0}
             for institution_id in institution_ids:
                 result = score_students(
                     roster.filter(institution_id=institution_id),
@@ -501,25 +507,23 @@ def score_students(
                     totals[key] += result[key]
             return totals
         model = active_risk_model(next(iter(institution_ids)))
-    if model.institution_id is not None:
-        assignments = auto_assign_unassigned_mentors(model.institution_id)
-        if assignments:
-            roster_rows = list(
-                Student.objects.select_for_update(of=('self',)).select_related('mentor').filter(
-                    pk__in=[student.pk for student in roster_rows]
-                ).only(
-                    'id', 'student_id', 'name', 'mentor_id', 'mentor__user_id', 'institution_id'
-                )
-            )
-    previously_scored = RiskSnapshot.objects.filter(
-        student_id__in=[student.pk for student in roster_rows],
-        model_version=model,
-        score_date=today,
-    ).values_list('student_id', flat=True)
+    previously_scored = (
+        RiskSnapshot.objects.filter(
+            student_id__in=[student.pk for student in roster_rows],
+            model_version=model,
+            score_date=today,
+        ).values_list('student_id', flat=True)
+        if not allow_same_day else ()
+    )
     already_scored = set(previously_scored)
     roster_rows = [student for student in roster_rows if student.pk not in already_scored]
     if not roster_rows:
-        return {'scored': 0, 'skipped': requested_count, 'alerts': 0}
+        return {
+            'scored': 0,
+            'insufficient': 0,
+            'skipped': requested_count,
+            'alerts': 0,
+        }
     student_ids = [student.pk for student in roster_rows]
     rolling_trends_by_student = {}
     if model.institution_id is not None:
@@ -534,16 +538,54 @@ def score_students(
             model.institution_id,
             student_ids=set(student_ids),
             sudden_drop_k=model.sudden_drop_k,
+            minimum_observations=model.minimum_weekly_observations,
         )
     normalized_score = ExpressionWrapper(F('score') * 100.0 / F('max_score'), output_field=FloatField())
     attendance = {
         row['student_id']: row for row in AttendanceRecord.objects.filter(student_id__in=student_ids)
         .values('student_id').annotate(
-            recent=Avg('percentage', filter=Q(recorded_on__gte=recent_start, recorded_on__lt=recent_end)),
-            baseline=Avg('percentage', filter=Q(recorded_on__gte=baseline_start, recorded_on__lt=recent_start)),
-            all_time=Avg('percentage'),
-            all_count=Count('id'),
-            recent_count=Count('id', filter=Q(recorded_on__gte=recent_start, recorded_on__lt=recent_end)),
+            recent=Avg(
+                'percentage',
+                filter=Q(
+                    recorded_on__gte=recent_start,
+                    recorded_on__lt=recent_end,
+                    total__gt=0,
+                ),
+            ),
+            baseline=Avg(
+                'percentage',
+                filter=Q(
+                    recorded_on__gte=baseline_start,
+                    recorded_on__lt=recent_start,
+                    total__gt=0,
+                ),
+            ),
+            recent_count=Count(
+                'id',
+                filter=Q(
+                    recorded_on__gte=recent_start,
+                    recorded_on__lt=recent_end,
+                    total__gt=0,
+                ),
+            ),
+            recent_observation_count=Count(
+                'recorded_on',
+                distinct=True,
+                filter=Q(
+                    recorded_on__gte=recent_start,
+                    recorded_on__lt=recent_end,
+                    total__gt=0,
+                ),
+            ),
+            baseline_observation_count=Count(
+                'recorded_on',
+                distinct=True,
+                filter=Q(
+                    recorded_on__gte=baseline_start,
+                    recorded_on__lt=recent_start,
+                    total__gt=0,
+                ),
+            ),
         )
     }
     assessment = {
@@ -551,9 +593,17 @@ def score_students(
         .values('student_id').annotate(
             recent=Avg(normalized_score, filter=Q(recorded_on__gte=recent_start, recorded_on__lt=recent_end)),
             baseline=Avg(normalized_score, filter=Q(recorded_on__gte=baseline_start, recorded_on__lt=recent_start)),
-            all_time=Avg(normalized_score),
-            all_count=Count('id'),
             recent_count=Count('id', filter=Q(recorded_on__gte=recent_start, recorded_on__lt=recent_end)),
+            recent_observation_count=Count(
+                'recorded_on',
+                distinct=True,
+                filter=Q(recorded_on__gte=recent_start, recorded_on__lt=recent_end),
+            ),
+            baseline_observation_count=Count(
+                'recorded_on',
+                distinct=True,
+                filter=Q(recorded_on__gte=baseline_start, recorded_on__lt=recent_start),
+            ),
         )
     }
     assignments = {
@@ -569,8 +619,16 @@ def score_students(
             baseline_submitted=Count(
                 'id', filter=Q(due_date__gte=baseline_start, due_date__lt=recent_start, submitted=True)
             ),
-            all_count=Count('id'),
-            all_submitted=Count('id', filter=Q(submitted=True)),
+            recent_observation_count=Count(
+                'due_date',
+                distinct=True,
+                filter=Q(due_date__gte=recent_start, due_date__lt=recent_end),
+            ),
+            baseline_observation_count=Count(
+                'due_date',
+                distinct=True,
+                filter=Q(due_date__gte=baseline_start, due_date__lt=recent_start),
+            ),
         )
     }
     lms = {
@@ -584,9 +642,17 @@ def score_students(
                 F('login_count') + F('resource_views'),
                 filter=Q(activity_date__gte=baseline_start, activity_date__lt=recent_start),
             ),
-            all_time=Sum(F('login_count') + F('resource_views')),
-            all_count=Count('id'),
             recent_count=Count('id', filter=Q(activity_date__gte=recent_start, activity_date__lt=recent_end)),
+            recent_observation_count=Count(
+                'activity_date',
+                distinct=True,
+                filter=Q(activity_date__gte=recent_start, activity_date__lt=recent_end),
+            ),
+            baseline_observation_count=Count(
+                'activity_date',
+                distinct=True,
+                filter=Q(activity_date__gte=baseline_start, activity_date__lt=recent_start),
+            ),
         )
     }
     source_refs = {
@@ -603,84 +669,122 @@ def score_students(
             LmsActivity, 'activity_date', student_ids, recent_start, recent_end, lms,
         ),
     }
-    previous_bands = dict(
-        RiskSnapshot.objects.filter(student_id__in=student_ids)
-        .order_by().values('student_id').annotate(latest_id=Max('id'))
-        .values_list('student_id', 'latest_id')
-    )
     previous_snapshots = {
         row['student_id']: row
-        for row in RiskSnapshot.objects.filter(pk__in=previous_bands.values()).values(
-            'student_id', 'band', 'contributing_factors'
+        for row in RiskSnapshot.objects.filter(student_id__in=student_ids)
+        .latest_per_student().values(
+            'student_id', 'status', 'band', 'contributing_factors'
         )
     }
-    prior = {student_id: row['band'] for student_id, row in previous_snapshots.items()}
+    prior = {
+        student_id: row['band']
+        for student_id, row in previous_snapshots.items()
+        if row['status'] == RiskSnapshot.STATUS_SCORED
+    }
     snapshots = []
     alerts = []
     for student in roster_rows:
         sid = student.pk
-        a, m, assignment, activity = (attendance.get(sid, {}), assessment.get(sid, {}),
-                                      assignments.get(sid, {}), lms.get(sid, {}))
+        records = {
+            'attendance': attendance.get(sid, {}),
+            'assessment': assessment.get(sid, {}),
+            'assignment': assignments.get(sid, {}),
+            'lms_activity': lms.get(sid, {}),
+        }
         values = {}
         coverage = {}
-        used_all_history = False
-        for name, record in [('attendance', a), ('assessment', m)]:
-            value = record.get('recent')
-            if value is None:
-                value = record.get('all_time')
-                used_all_history |= value is not None
-            if value is not None:
-                values[name] = max(0.0, min(100.0, float(value)))
-                coverage[name] = record.get('recent_count') or record.get('all_count') or 0
-        assignment_count = assignment.get('recent_count') or 0
-        if not assignment_count:
-            assignment_count = assignment.get('all_count') or 0
-            submitted_count = assignment.get('all_submitted') or 0
-            used_all_history |= assignment_count > 0
-        else:
-            submitted_count = assignment.get('recent_submitted') or 0
-        if assignment_count:
-            values['assignment'] = submitted_count / assignment_count
-            coverage['assignment'] = assignment_count
-        activity_value = activity.get('recent')
-        if activity_value is None:
-            activity_value = activity.get('all_time')
-            used_all_history |= activity_value is not None
-        if activity_value is not None:
-            values['lms_activity'] = min(float(activity_value) / LMS_EXPECTED_MONTHLY_ACTIVITY, 1.0)
-            coverage['lms_activity'] = activity.get('recent_count') or activity.get('all_count') or 0
-        if not values:
-            continue
         weights = {
             'attendance': model.attendance_weight, 'assessment': model.assessment_weight,
             'assignment': model.assignment_weight, 'lms_activity': model.lms_weight,
         }
-        result = score_risk(
-            attendance_percentage=values.get('attendance', 50.0),
-            assessment_percentage=values.get('assessment', 50.0),
-            assignment_rate=values.get('assignment', 0.5),
-            lms_activity_rate=values.get('lms_activity', 0.5),
-            weights={key: weight if key in values else 0 for key, weight in weights.items()},
-            medium_threshold=model.medium_threshold,
-            high_threshold=model.high_threshold,
-            low_threshold=model.low_threshold,
+        observation_counts = {}
+        for name, record in records.items():
+            recent_count = record.get('recent_count') or 0
+            recent_observations = record.get('recent_observation_count') or 0
+            baseline_observations = record.get('baseline_observation_count') or 0
+            observation_counts[name] = {
+                'recent_records': recent_count,
+                'recent_valid_dates': recent_observations,
+                'baseline_valid_dates': baseline_observations,
+            }
+            if not recent_count:
+                continue
+            if name in {'attendance', 'assessment'}:
+                value = record.get('recent')
+                if value is not None:
+                    values[name] = max(0.0, min(100.0, float(value)))
+                    coverage[name] = recent_count
+            elif name == 'assignment':
+                submitted_count = record.get('recent_submitted') or 0
+                values[name] = submitted_count / recent_count
+                coverage[name] = recent_count
+            else:
+                activity_value = record.get('recent')
+                if activity_value is not None:
+                    values[name] = min(
+                        float(activity_value) / LMS_EXPECTED_MONTHLY_ACTIVITY,
+                        1.0,
+                    )
+                    coverage[name] = recent_count
+
+        enabled_weight = sum(weight for weight in weights.values() if weight > 0)
+        if not math.isfinite(enabled_weight) or enabled_weight <= 0:
+            raise ValueError('The active risk model must have finite positive factor weights.')
+        enabled_factor_count = sum(weight > 0 for weight in weights.values())
+        available_weights = {
+            name: weights[name]
+            for name in values
+            if weights[name] > 0
+        }
+        available_weight = sum(available_weights.values())
+        weight_coverage = available_weight / enabled_weight
+        factor_coverage = len(available_weights)
+        sufficient_coverage = (
+            factor_coverage >= model.minimum_factor_count
+            and weight_coverage >= model.minimum_weight_coverage
         )
-        explained_factors = _explain_factors(
-            result,
-            values,
-            coverage,
-            {
-                name: references.get(sid, [])
-                for name, references in source_refs.items()
+        coverage_summary = {
+            'enabled_factor_count': enabled_factor_count,
+            'available_factor_count': factor_coverage,
+            'factor_coverage': (
+                round(factor_coverage / enabled_factor_count, 4)
+                if enabled_factor_count else 0.0
+            ),
+            'configured_weight_coverage': round(weight_coverage, 4),
+            'minimum_factor_count': model.minimum_factor_count,
+            'minimum_weight_coverage': model.minimum_weight_coverage,
+            'sufficient': sufficient_coverage,
+            'by_factor': {
+                name: {
+                    **observation_counts[name],
+                    'enabled': weights[name] > 0,
+                    'configured_weight': weights[name],
+                }
+                for name in weights
             },
-        )
+        }
         trends = {}
         for name, record, transform in [
-            ('attendance', a, lambda value: float(value)),
-            ('assessment', m, lambda value: float(value)),
-            ('assignment', assignment, lambda value: value['recent_submitted'] / value['recent_count']),
-            ('lms_activity', activity, lambda value: float(value) / LMS_EXPECTED_MONTHLY_ACTIVITY),
+            ('attendance', records['attendance'], lambda value: float(value)),
+            ('assessment', records['assessment'], lambda value: float(value)),
+            (
+                'assignment',
+                records['assignment'],
+                lambda value: value['recent_submitted'] / value['recent_count'],
+            ),
+            (
+                'lms_activity',
+                records['lms_activity'],
+                lambda value: float(value) / LMS_EXPECTED_MONTHLY_ACTIVITY,
+            ),
         ]:
+            if (
+                observation_counts[name]['recent_valid_dates']
+                < model.minimum_comparison_observations
+                or observation_counts[name]['baseline_valid_dates']
+                < model.minimum_comparison_observations
+            ):
+                continue
             current = record.get('recent')
             base = record.get('baseline')
             if name == 'assignment':
@@ -699,22 +803,55 @@ def score_students(
             name: signal for name, signal in rolling_trends.items()
             if signal['sudden_drop']
         }
-        if sudden_drops and result['band'] == RiskSnapshot.RISK_LOW:
-            result['band'] = RiskSnapshot.RISK_WATCH
+        result = None
+        explained_factors = []
+        if sufficient_coverage:
+            result = score_risk(
+                attendance_percentage=values.get('attendance', 50.0),
+                assessment_percentage=values.get('assessment', 50.0),
+                assignment_rate=values.get('assignment', 0.5),
+                lms_activity_rate=values.get('lms_activity', 0.5),
+                weights={
+                    key: weight if key in available_weights else 0
+                    for key, weight in weights.items()
+                },
+                medium_threshold=model.medium_threshold,
+                high_threshold=model.high_threshold,
+                low_threshold=model.low_threshold,
+            )
+            explained_factors = _explain_factors(
+                result,
+                values,
+                coverage,
+                {
+                    name: references.get(sid, [])
+                    for name, references in source_refs.items()
+                },
+            )
+            if sudden_drops and result['band'] == RiskSnapshot.RISK_LOW:
+                result['band'] = RiskSnapshot.RISK_WATCH
         snapshot = RiskSnapshot(
             student_id=sid,
             model_version=model,
-            band=result['band'],
-            score=result['score'],
+            status=(
+                RiskSnapshot.STATUS_SCORED
+                if sufficient_coverage else RiskSnapshot.STATUS_INSUFFICIENT_DATA
+            ),
+            band=result['band'] if result else None,
+            score=result['score'] if result else None,
             contributing_factors={
                 'ranked': explained_factors,
                 'coverage': coverage,
+                'coverage_summary': coverage_summary,
+                'observation_counts': observation_counts,
                 'trends': trends,
                 'rolling_trends': rolling_trends,
                 'source_window': {
                     'start': recent_start.isoformat(),
                     'end': recent_end.isoformat(),
-                    'all_history': used_all_history,
+                    'baseline_start': baseline_start.isoformat(),
+                    'baseline_end': recent_start.isoformat(),
+                    'all_history': False,
                 },
             },
             score_date=today,
@@ -737,13 +874,13 @@ def score_students(
             if signal.get('sudden_drop')
         }
         new_sudden_drops = set(sudden_drops) - previous_drops
-        risk_band_requires_alert = snapshot.band in {
+        risk_band_requires_alert = snapshot.status == RiskSnapshot.STATUS_SCORED and snapshot.band in {
             RiskSnapshot.RISK_WATCH,
             RiskSnapshot.RISK_ELEVATED,
             RiskSnapshot.RISK_HIGH,
         }
         band_changed = prior.get(sid) != snapshot.band
-        if student.mentor_id and len(explained_factors) >= 3 and (
+        if snapshot.status == RiskSnapshot.STATUS_SCORED and student.mentor_id and len(explained_factors) >= 3 and (
             (risk_band_requires_alert and band_changed) or new_trends or new_sudden_drops
         ):
             new_signals = sorted(new_trends | new_sudden_drops)
@@ -760,7 +897,12 @@ def score_students(
         with transaction.atomic():
             RiskSnapshot.objects.bulk_create(snapshots, batch_size=SCORING_BATCH_SIZE)
     except IntegrityError:
-        return {'scored': 0, 'skipped': requested_count, 'alerts': 0}
+        return {
+            'scored': 0,
+            'insufficient': 0,
+            'skipped': requested_count,
+            'alerts': 0,
+        }
     Alert.objects.bulk_create(alerts, batch_size=1000)
     Notification.objects.bulk_create([
         Notification(
@@ -772,14 +914,27 @@ def score_students(
         )
         for alert in alerts if mentor_user_ids[alert.student_id] is not None
     ], batch_size=1000, ignore_conflicts=True)
+    scored_count = sum(
+        snapshot.status == RiskSnapshot.STATUS_SCORED for snapshot in snapshots
+    )
+    insufficient_count = sum(
+        snapshot.status == RiskSnapshot.STATUS_INSUFFICIENT_DATA for snapshot in snapshots
+    )
+    skipped_count = requested_count - len(snapshots)
     record_audit('risk.batch_scored', details={
         'model_version': model.version_name,
         'institution_id': model.institution_id,
-        'scored': len(snapshots),
-        'skipped': requested_count - len(snapshots),
+        'scored': scored_count,
+        'insufficient_data': insufficient_count,
+        'skipped': skipped_count,
         'alerts': len(alerts),
     }, institution_id=model.institution_id)
-    return {'scored': len(snapshots), 'skipped': requested_count - len(snapshots), 'alerts': len(alerts)}
+    return {
+        'scored': scored_count,
+        'insufficient': insufficient_count,
+        'skipped': skipped_count,
+        'alerts': len(alerts),
+    }
 
 
 def record_audit(
@@ -807,14 +962,18 @@ def dashboard_summary(students=None):
     snapshots = RiskSnapshot.objects.all()
     if students is not None:
         snapshots = snapshots.filter(student__in=students)
-    latest_ids = snapshots.order_by().values('student_id').annotate(latest_id=Max('id')).values('latest_id')
-    latest = RiskSnapshot.objects.filter(id__in=latest_ids)
+    latest = snapshots.latest_per_student()
+    scored = latest.filter(status=RiskSnapshot.STATUS_SCORED)
     return {
         'total_students': latest.values('student_id').distinct().count(),
-        'high_risk_students': latest.filter(band=RiskSnapshot.RISK_HIGH).count(),
-        'medium_risk_students': latest.filter(band=RiskSnapshot.RISK_WATCH).count(),
-        'watch_students': latest.filter(band=RiskSnapshot.RISK_WATCH).count(),
-        'elevated_students': latest.filter(band=RiskSnapshot.RISK_ELEVATED).count(),
+        'scored_students': scored.count(),
+        'insufficient_data_students': latest.filter(
+            status=RiskSnapshot.STATUS_INSUFFICIENT_DATA
+        ).count(),
+        'high_risk_students': scored.filter(band=RiskSnapshot.RISK_HIGH).count(),
+        'medium_risk_students': scored.filter(band=RiskSnapshot.RISK_WATCH).count(),
+        'watch_students': scored.filter(band=RiskSnapshot.RISK_WATCH).count(),
+        'elevated_students': scored.filter(band=RiskSnapshot.RISK_ELEVATED).count(),
         'mentor_count': (
             students.exclude(mentor_id=None).values('mentor_id').distinct().count()
             if students is not None else FacultyMentor.objects.count()

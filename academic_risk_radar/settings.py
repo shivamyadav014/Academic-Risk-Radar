@@ -1,4 +1,7 @@
 import os
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from email.utils import parseaddr
 from pathlib import Path
 
 import dj_database_url
@@ -8,20 +11,91 @@ from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Load local PostgreSQL connection settings for native development. Docker
-# Compose injects its own database environment, which takes precedence.
-local_env_file = BASE_DIR / '.env'
-if local_env_file.is_file():
-    for line in local_env_file.read_text(encoding='utf-8-sig').splitlines():
+LOCAL_ENV_KEYS = frozenset({
+    'DJANGO_SECRET_KEY', 'DJANGO_DEBUG', 'PROTOTYPE_MODE', 'MFA_ENCRYPTION_KEY',
+    'DB_ENGINE', 'DB_NAME', 'DB_USER', 'DB_PASSWORD', 'DB_HOST', 'DB_PORT',
+    'REDIS_URL', 'CELERY_BROKER_URL', 'CELERY_RESULT_BACKEND',
+    'AI_ASSISTANT_ENABLED', 'OPENAI_API_KEY', 'OPENAI_MODEL',
+    'OPENAI_MAX_OUTPUT_TOKENS', 'OPENAI_INPUT_COST_PER_MILLION',
+    'OPENAI_OUTPUT_COST_PER_MILLION', 'CHATBOT_RETENTION_DAYS',
+    'CHATBOT_RATE_LIMIT', 'CHATBOT_RATE_WINDOW_SECONDS',
+    'DJANGO_EMAIL_BACKEND', 'EMAIL_HOST', 'EMAIL_PORT', 'EMAIL_HOST_USER',
+    'EMAIL_HOST_PASSWORD', 'EMAIL_USE_TLS', 'EMAIL_USE_SSL', 'DEFAULT_FROM_EMAIL',
+})
+
+
+def read_local_env_settings(env_file: Path) -> dict[str, str]:
+    if not env_file.is_file():
+        return {}
+
+    settings_from_file = {}
+
+    for line in env_file.read_text(encoding='utf-8-sig').splitlines():
         key, separator, value = line.partition('=')
-        if separator and key in {
-            'DB_ENGINE', 'DB_NAME', 'DB_USER', 'DB_PASSWORD', 'DB_HOST', 'DB_PORT',
-            'AI_ASSISTANT_ENABLED', 'OPENAI_API_KEY', 'OPENAI_MODEL',
-        }:
-            os.environ.setdefault(key, value)
+        key = key.strip()
+        value = value.strip()
+
+        if separator and key in LOCAL_ENV_KEYS:
+            settings_from_file[key] = value
+
+    return settings_from_file
+
+
+def validate_smtp_settings(
+    backend: str,
+    host: str,
+    port: int,
+    username: str,
+    password: str,
+    use_tls: bool,
+    use_ssl: bool,
+    default_from_email: str,
+) -> None:
+    if use_tls and use_ssl:
+        raise ImproperlyConfigured('EMAIL_USE_TLS and EMAIL_USE_SSL cannot both be enabled.')
+
+    if backend != 'django.core.mail.backends.smtp.EmailBackend' or host.casefold() != 'smtp.gmail.com':
+        return
+
+    expected_modes = {
+        587: (True, False),
+        465: (False, True),
+    }
+    if port not in expected_modes:
+        raise ImproperlyConfigured('Gmail SMTP requires port 587 with STARTTLS or port 465 with SSL.')
+    if (use_tls, use_ssl) != expected_modes[port]:
+        raise ImproperlyConfigured('Gmail SMTP port and TLS/SSL settings do not match.')
+    if not username or not password:
+        raise ImproperlyConfigured('Gmail SMTP requires an account and Google App Password.')
+
+    account_address = parseaddr(username)[1].casefold()
+    sender_address = parseaddr(default_from_email)[1].casefold()
+    if not account_address or account_address != sender_address:
+        raise ImproperlyConfigured('Gmail SMTP sender must match the authenticated account.')
+
+
+def optional_decimal_setting(name: str) -> Decimal | None:
+    value = os.environ.get(name, '').strip()
+    if not value:
+        return None
+    try:
+        amount = Decimal(value)
+    except InvalidOperation as exc:
+        raise ImproperlyConfigured(f'{name} must be a non-negative decimal value.') from exc
+    if not amount.is_finite() or amount < 0:
+        raise ImproperlyConfigured(f'{name} must be a non-negative decimal value.')
+    return amount
+
+
+# Load local service settings for native development. Docker Compose injects
+# its own database and broker environment, which takes precedence.
+local_env_file = BASE_DIR / '.env'
+for key, value in read_local_env_settings(local_env_file).items():
+    os.environ.setdefault(key, value)
 
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'development-only-change-this-key')
 DEBUG = os.environ.get('DJANGO_DEBUG', 'false').lower() == 'true'
+PROTOTYPE_MODE = os.environ.get('PROTOTYPE_MODE', str(DEBUG)).lower() == 'true'
 if not DEBUG and SECRET_KEY == 'development-only-change-this-key':
     raise ImproperlyConfigured('Set DJANGO_SECRET_KEY before running with DJANGO_DEBUG=false.')
 MFA_ENCRYPTION_KEY = os.environ.get('MFA_ENCRYPTION_KEY', '')
@@ -76,6 +150,18 @@ AI_ASSISTANT_TIMEOUT_SECONDS = int(os.environ.get('AI_ASSISTANT_TIMEOUT_SECONDS'
 if AI_ASSISTANT_TIMEOUT_SECONDS < 1:
     raise ImproperlyConfigured('AI_ASSISTANT_TIMEOUT_SECONDS must be a positive integer.')
 AI_OPENAI_ENABLED = AI_ASSISTANT_ENABLED and bool(OPENAI_API_KEY and OPENAI_MODEL)
+OPENAI_MAX_OUTPUT_TOKENS = int(os.environ.get('OPENAI_MAX_OUTPUT_TOKENS', '512'))
+if not 1 <= OPENAI_MAX_OUTPUT_TOKENS <= 4096:
+    raise ImproperlyConfigured('OPENAI_MAX_OUTPUT_TOKENS must be between 1 and 4096.')
+OPENAI_INPUT_COST_PER_MILLION = optional_decimal_setting('OPENAI_INPUT_COST_PER_MILLION')
+OPENAI_OUTPUT_COST_PER_MILLION = optional_decimal_setting('OPENAI_OUTPUT_COST_PER_MILLION')
+CHATBOT_RETENTION_DAYS = int(os.environ.get('CHATBOT_RETENTION_DAYS', '90'))
+CHATBOT_RATE_LIMIT = int(os.environ.get('CHATBOT_RATE_LIMIT', '20'))
+CHATBOT_RATE_WINDOW_SECONDS = int(os.environ.get('CHATBOT_RATE_WINDOW_SECONDS', '60'))
+if CHATBOT_RETENTION_DAYS < 1 or CHATBOT_RATE_LIMIT < 1 or CHATBOT_RATE_WINDOW_SECONDS < 1:
+    raise ImproperlyConfigured(
+        'Chatbot retention and rate-limit settings must be positive integers.'
+    )
 ALLOWED_HOSTS = [
     host.strip() for host in os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
     if host.strip()
@@ -100,6 +186,7 @@ INSTALLED_APPS = [
     'dashboards',
     'governance',
     'riskapp',
+    'chatbot',
 ]
 
 if DEBUG and os.environ.get('DJANGO_SHOW_DEBUG_TOOLBAR', '').lower() == 'true':
@@ -205,6 +292,7 @@ LANGUAGE_CODE = 'en-us'
 TIME_ZONE = 'Asia/Kolkata'
 USE_I18N = True
 USE_TZ = True
+CURRENT_TERM_START = date(2026, 7, 1)
 
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
@@ -227,7 +315,19 @@ EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
 EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
 EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'true').lower() == 'true'
+EMAIL_USE_SSL = os.environ.get('EMAIL_USE_SSL', 'false').lower() == 'true'
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'risk-radar@localhost')
+validate_smtp_settings(
+    EMAIL_BACKEND,
+    EMAIL_HOST,
+    EMAIL_PORT,
+    EMAIL_HOST_USER,
+    EMAIL_HOST_PASSWORD,
+    EMAIL_USE_TLS,
+    EMAIL_USE_SSL,
+    DEFAULT_FROM_EMAIL,
+)
+PASSWORD_RESET_TIMEOUT = 3600
 ALERT_ACK_SLA_HOURS = int(os.environ.get('ALERT_ACK_SLA_HOURS', '48'))
 SECURE_REDIRECT_EXEMPT = [r'^healthz/$', r'^readyz/$']
 if not DEBUG:
@@ -251,6 +351,7 @@ if render_hostname:
 
 CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', 'redis://localhost:6379/0')
 CELERY_RESULT_BACKEND = os.environ.get('CELERY_RESULT_BACKEND', CELERY_BROKER_URL)
+CELERY_TASK_ALWAYS_EAGER = os.environ.get('CELERY_TASK_ALWAYS_EAGER', 'false').lower() == 'true'
 SENTRY_DSN = os.environ.get('SENTRY_DSN', '')
 SENTRY_ENVIRONMENT = os.environ.get(
     'SENTRY_ENVIRONMENT', 'development' if DEBUG else 'production'
@@ -296,6 +397,10 @@ CELERY_BEAT_SCHEDULE = {
         'task': 'riskapp.tasks.escalate_unacknowledged_inbox_flags',
         'schedule': 60 * 15,
     },
+    'hod-to-dean-escalation': {
+        'task': 'riskapp.tasks.escalate_unacknowledged_hod_cases',
+        'schedule': 60 * 15,
+    },
     'alert-notifications': {
         'task': 'riskapp.tasks.send_alert_notifications',
         'schedule': 60 * 5,
@@ -311,5 +416,9 @@ CELERY_BEAT_SCHEDULE = {
     'retained-academic-data-purge': {
         'task': 'riskapp.tasks.purge_retained_academic_data',
         'schedule': crontab(hour=3, minute=30),
+    },
+    'chatbot-conversation-retention': {
+        'task': 'chatbot.tasks.purge_expired_conversations',
+        'schedule': crontab(hour=4, minute=0),
     },
 }

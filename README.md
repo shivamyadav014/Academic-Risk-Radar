@@ -35,7 +35,7 @@ docker compose up --build
 
 After the one-time `.env` setup, start the full app with
 `docker compose up --build`. The web app is available at
-`http://localhost:8765`. Migrations and static
+`http://localhost:8000`. Migrations and static
 collection run before Gunicorn starts. The worker and the single Beat process
 start after the web service is healthy. Do not run a second Beat process for
 the same environment. Liveness and readiness probes are exempt from HTTPS
@@ -91,10 +91,43 @@ name as appropriate):
 python manage.py shell -c "from django.contrib.auth.models import User; from profiles.models import Institution, UserProfile; u=User.objects.get(username='admin'); i=Institution.objects.create(name='Example University'); UserProfile.objects.update_or_create(user=u, defaults={'role':'admin','institution':i})"
 ```
 
-Sign in at `/admin/` to add staff profiles, students, mentors, courses,
-sections, enrolments, and risk model versions. Set an institution on each
-person/profile and assign the role (`student`, `mentor`, `instructor`, `hod`,
-`dean`, or `admin`) appropriate to their account.
+Use `/admin/` for institution and configuration records, mentors, courses,
+sections, and risk model versions. Create and manage student accounts from
+`/admin-users/`, and upload academic source data from `/data-imports/`.
+Student-linked enrolments, source rows, risk snapshots, alerts, and quarantined
+payloads are intentionally blocked in Django admin to prevent bypassing
+role-scoped application access. Student profile creation and mentor tools are
+grouped separately; admins can select a primary mentor during student creation
+or explicitly run the bulk mentor-assignment action.
+
+All roles, including system administrators, can use **Forgot password?** on
+the sign-in page. Django sends a one-time reset link to the email address on
+the account; links expire after one hour. The response page does not disclose
+whether an email matches an account. Configure SMTP using the `EMAIL_*` and
+`DJANGO_EMAIL_BACKEND` variables for real delivery. In local development the
+console email backend prints the reset link in the Django server terminal.
+Accounts need a usable password and an email address to use self-service
+recovery; resetting a password does not disable administrator MFA.
+
+For Gmail delivery in local development, create `.env` from `.env.example`
+and set these email values in the ignored `.env` file:
+
+```dotenv
+DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+EMAIL_HOST=smtp.gmail.com
+EMAIL_PORT=465
+EMAIL_USE_TLS=false
+EMAIL_USE_SSL=true
+EMAIL_HOST_USER=your-full-gmail-address
+EMAIL_HOST_PASSWORD=your-google-app-password
+DEFAULT_FROM_EMAIL=your-full-gmail-address
+```
+
+Use a Google App Password (requires 2-Step Verification), not the normal
+Google account password. Do not send the App Password in chat or commit it.
+Restart the Django server after editing `.env`. Native Windows settings load
+these email values from `.env`; with the console backend, reset messages only
+appear in the server terminal.
 
 Run the full test suite and lint check with:
 
@@ -117,6 +150,21 @@ python -m ruff check .
 - [Administrator guide](./docs/admin-guide.md)
 - [User quickstart](./docs/user-quickstart.md)
 - [Architecture decision records](./docs/adr/)
+
+### Audit and verification reports
+
+- [P01 project audit](./docs/P01_PROJECT_AUDIT.md)
+- [Codebase audit](./docs/CODEBASE_AUDIT.md)
+- [Functionality matrix](./docs/FUNCTIONALITY_MATRIX.md)
+- [Database audit](./docs/DATABASE_AUDIT.md)
+- [Security audit](./docs/SECURITY_AUDIT.md)
+- [UI functionality test report](./docs/UI_FUNCTIONALITY_TEST_REPORT.md)
+- [Browser test report](./docs/BROWSER_TEST_REPORT.md)
+- [Implementation report](./docs/IMPLEMENTATION_REPORT.md)
+- [Known issues](./docs/KNOWN_ISSUES.md)
+- [User guide](./docs/USER_GUIDE.md)
+- [Risk model specification](./docs/RISK_MODEL_SPECIFICATION.md)
+- [Test report](./docs/TEST_REPORT.md)
 
 ## Representative load test
 
@@ -145,7 +193,10 @@ scale or latency targets have passed.
 
 Uploads are available to institution administrators under **Data imports**.
 Files must be UTF-8 CSV, at most 10 MB, include the required headers below,
-and use ISO dates (`YYYY-MM-DD`). Student IDs and course codes must already
+and use dates in `DD-MM-YYYY` format (for example, `01-12-2026`). Existing
+`YYYY-MM-DD` dates, Excel date cells, and unambiguous slash dates such as
+`10/28/2026` are also supported; ambiguous slash dates must use an explicit
+format. Student IDs and course codes must already
 exist in the importing administrator's institution. Valid rows are imported
 independently; invalid rows are quarantined with a reason. Re-importing a
 matching source key updates that record rather than duplicating it.
@@ -157,12 +208,23 @@ hardcoded and do not create students or courses. Review the values before
 importing, because a valid example creates or updates the corresponding source
 record.
 
+Before importing a new subject, register its course code and subject name in
+Course setup on the Data Imports page. The CSV `course_code` must match that
+registered code exactly; it is not matched against the subject name. Student
+IDs must also already exist in the institution. A course added after a failed
+import can be used when reprocessing its quarantined rows.
+
 | Source | Required columns |
 | --- | --- |
 | Attendance | `student_id,course_code,attended,total,recorded_on` |
 | Assessment | `student_id,course_code,score,max_score,assessment_name,recorded_on` |
 | Assignment | `student_id,course_code,assignment_name,submitted,due_date,submitted_on` |
 | LMS activity | `student_id,course_code,login_count,resource_views,activity_date` |
+
+The student profile lists distinct courses found in that student's uploaded
+attendance, assessment, assignment, and LMS records, alongside explicitly
+recorded enrolments. Semester and section are shown only when an enrolment
+record provides them.
 
 `submitted` accepts `true/false`, `yes/no`, or `1/0`. Assignment dates
 `due_date` and `submitted_on` may be empty.
@@ -247,6 +309,12 @@ celery -A academic_risk_radar worker -l info --pool=solo
 celery -A academic_risk_radar beat -l info
 ```
 
+For native development, start the worker and the single Beat process from the
+same project environment and database as `manage.py`. Local `.env` values for
+`REDIS_URL`, `CELERY_BROKER_URL`, and `CELERY_RESULT_BACKEND` are loaded by
+Django. The Docker Compose stack uses its own `risk_radar` database; its Beat
+does not score records stored in a native-development database.
+
 The `solo` pool is for local Windows development. On a supported production
 host, run a normal Celery worker. Run exactly one Beat scheduler per
 environment to avoid duplicate scheduled jobs. The configured schedules
@@ -314,9 +382,10 @@ before enabling it for production.
   `send_default_pii` is disabled. No production monitoring DSN is included.
 - A Render Blueprint is provided in [`render.yaml`](./render.yaml). Push this
   project to a Git repository, select **New > Blueprint** in Render, connect
-  the repository, and review the Blueprint before applying it. It provisions
-  a web service and PostgreSQL database in Singapore; the database and web
-  service use paid plans, so check Render's current pricing before deploying.
+  the repository, and review the Blueprint before applying it. It declares a
+  web service, PostgreSQL database, Redis, a Celery worker, and one Beat
+  scheduler in Singapore. Check Render's current pricing for every service
+  before deploying.
   The Blueprint generates the Django secret, collects static assets, migrates
   the database before deploy, and exposes `/readyz/` for service readiness
   checks. Set a generated `MFA_ENCRYPTION_KEY` secret in Render before the
@@ -330,21 +399,23 @@ before enabling it for production.
   python manage.py shell -c "from django.contrib.auth.models import User; from profiles.models import Institution, UserProfile; u=User.objects.get(username='YOUR_ADMIN'); i,_=Institution.objects.get_or_create(name='YOUR_INSTITUTION'); UserProfile.objects.update_or_create(user=u, defaults={'role':'admin','institution':i})"
   ```
 
-  Create individual user accounts and assign their roles from Django admin;
+  Create individual user accounts and assign their roles from `/admin-users/`;
   public self-registration is intentionally not enabled.
-- Render's web/database Blueprint does not provision Redis, Celery workers,
-  Beat, or an SMTP account. Scheduled recomputations and notifications require
-  those services and their credentials to be configured separately. Until SMTP
-  is configured, the default email backend is for development only and does
-  not deliver email to users.
+- The Render Blueprint declares Redis, a Celery worker, and one Beat scheduler;
+  verify the deployed services, environment-variable wiring, and plan costs
+  before enabling scheduled operations. It does not provide an SMTP account:
+  configure and verify a mail provider separately before expecting email
+  delivery.
 - Apply migrations with `python manage.py migrate` after updates. The project
   currently includes migrations through the TOTP authenticator schema.
 - The JSON API is under `/api/` and requires an authenticated Django session.
   Cohort data is role- and institution-scoped; list endpoints accept `page`
   and `page_size` parameters.
-- Django admin and the in-app user, model, and notification-template controls
-  are restricted to institution administrators. Mentor alert bulk actions
-  still re-check assigned-mentor scope on the server.
+- In-app user, model, and notification-template controls are
+  institution-scoped. Django admin requires a staff account with the System
+  Administrator role and blocks student-linked source records, risk snapshots,
+  alerts, and quarantine payloads. Mentor alert bulk actions still re-check
+  assigned-mentor scope on the server.
 - Run the included Django tests before deployment. No production infrastructure
   or institutional-scale load test is provisioned by this repository.
 

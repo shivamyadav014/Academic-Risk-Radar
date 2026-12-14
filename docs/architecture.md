@@ -18,6 +18,7 @@ framework-independent scoring rules live in `scoring/engine.py`.
 | `interventions` | `Intervention`, `MentorChatRequest` | Mentor actions, follow-ups, and student chat requests |
 | `governance` | `AuditEntry`, `TOTPDevice` | Immutable audit history and encrypted administrator MFA |
 | `riskapp` | `NotificationPreference`, `NotificationTemplate`, `Notification`, `PrivacyRequest`, `PrivacyNoticeAcknowledgement` | Cross-cutting notifications and privacy workflows |
+| `chatbot` | `Conversation`, `ChatMessage` | Owner-scoped, read-only role-aware academic assistant |
 
 Model classes are defined only in their owning app. Some tables retain
 historical `riskapp_*` database table names; use Django app labels and model
@@ -79,14 +80,22 @@ erDiagram
    through role-scoped querysets. Cross-app operations should use the owning
    app's service functions rather than reaching into another app's models for
    business operations.
+6. The chatbot derives role from the authenticated user, scopes records before
+   building provider context, and stores conversation history under that
+   user's account. It does not write academic or risk data.
 
 ## Scheduled work
 
-Celery Beat schedules nightly cohort scoring at 02:00, alert SLA sweeps every
-15 minutes, pending alert notifications every 5 minutes, follow-up reminders
-at 08:00, weekly department reports Monday at 08:00, and retained-data purge
-at 03:30. Times use the configured `Asia/Kolkata` timezone. Run exactly one
-Beat scheduler per environment.
+Celery Beat schedules nightly cohort scoring at 02:00, alert SLA and
+HoD-to-Dean escalation sweeps every 15 minutes, pending alert notifications
+every 5 minutes, follow-up reminders at 08:00, weekly department reports
+Monday at 08:00, and retained-data purge at 03:30. A case is escalated from
+the HoD to the Dean after the configured inbox escalation interval if the HoD
+has not acknowledged it. Times use the configured `Asia/Kolkata` timezone.
+Run exactly one Beat scheduler per environment.
+
+Chatbot conversation retention runs daily at 04:00; conversations last updated
+more than `CHATBOT_RETENTION_DAYS` ago are purged.
 
 For factor formulas and threshold boundaries, see
 [`model-specification.md`](./model-specification.md). For operational

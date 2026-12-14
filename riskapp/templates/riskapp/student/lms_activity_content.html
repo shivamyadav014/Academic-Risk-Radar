@@ -1,0 +1,279 @@
+{% load static %}
+<section class="tracker-summary-grid lms-summary-grid" aria-label="Learning activity summary">
+    <article class="student-detail-panel tracker-gauge-panel">
+        <div class="student-panel-heading">
+            <div><p class="eyebrow">Your learning rhythm</p><h2>Recent engagement</h2></div>
+        </div>
+        <div class="tracker-gauge-layout">
+            <svg class="tracker-gauge tracker-gauge--{{ summary.engagement_level }}" viewBox="0 0 120 120"
+                 role="img" aria-label="Recent engagement indicator {{ summary.engagement_score }} out of 100. {{ summary.engagement_message }} Supportive indicator only, not a grade or ranking.">
+                <circle class="tracker-gauge__track" cx="60" cy="60" r="48" pathLength="100"></circle>
+                <circle class="tracker-gauge__progress" cx="60" cy="60" r="48" pathLength="100"
+                        stroke-dasharray="100" stroke-dashoffset="{{ summary.gauge_offset }}"></circle>
+                <text class="tracker-gauge__score" x="60" y="58" text-anchor="middle">{{ summary.engagement_score }}</text>
+                <text class="tracker-gauge__caption" x="60" y="75" text-anchor="middle">engagement</text>
+            </svg>
+            <div class="tracker-gauge-copy">
+                <span class="tracker-support-label tracker-support-label--{{ summary.engagement_level }}">{{ summary.engagement_label }}</span>
+                <p class="tracker-gauge-message">{{ summary.engagement_message }}</p>
+                <p class="lms-gauge-explanation">{{ summary.engagement_explanation }}</p>
+                <p class="tracker-gauge-disclaimer">A supportive indicator only—not a grade or ranking.</p>
+            </div>
+        </div>
+    </article>
+    <div class="tracker-kpi-grid lms-kpi-grid" aria-label="Learning activity metrics">
+        <article class="student-metric tracker-kpi">
+            <span class="student-metric__top">Active days in the last 28 days</span>
+            <strong>{{ summary.active_days_28 }}</strong>
+            <p>Days with at least one login or resource view.</p>
+        </article>
+        <article class="student-metric tracker-kpi">
+            <span class="student-metric__top">Total logins · this term</span>
+            <strong>{{ summary.logins }}</strong>
+            <p>Daily counts from your learning platform.</p>
+        </article>
+        <article class="student-metric tracker-kpi">
+            <span class="student-metric__top">Resource views · this term</span>
+            <strong>{{ summary.views }}</strong>
+            <p>Daily resource-view counts from your learning platform.</p>
+        </article>
+        <article class="student-metric tracker-kpi">
+            <span class="student-metric__top">Days since last activity</span>
+            <strong>{% if summary.days_since_last_activity != None %}{{ summary.days_since_last_activity }}{% else %}—{% endif %}</strong>
+            <p>{% if summary.last_active %}Latest activity {{ summary.last_active|date:'M j, Y' }}{% else %}No current-term activity recorded yet.{% endif %}</p>
+        </article>
+    </div>
+</section>
+
+{% if sync_stale %}
+<aside class="lms-sync-banner" role="status" data-lms-sync-banner>
+    <div>
+        <strong>Your latest learning-platform data is from {{ summary.latest_record_date|date:'M j, Y' }}.</strong>
+        <span>If this looks wrong, contact support.</span>
+        {% if summary.last_updated %}<small>Last successful import: <time datetime="{{ summary.last_updated|date:'c' }}">{{ summary.last_updated|date:'M j, Y · g:i A' }}</time></small>{% endif %}
+    </div>
+    <button class="lms-sync-dismiss" type="button" data-dismiss-sync aria-label="Dismiss data sync notice">Dismiss</button>
+</aside>
+{% elif summary.last_updated %}
+<p class="lms-last-updated">Last successful import: <time datetime="{{ summary.last_updated|date:'c' }}">{{ summary.last_updated|date:'M j, Y · g:i A' }}</time></p>
+{% endif %}
+
+<section class="student-detail-panel lms-weekly-panel" aria-labelledby="lms-weekly-title">
+    <div class="student-panel-heading">
+        <div><p class="eyebrow">Your current term</p><h2 id="lms-weekly-title">Weekly activity</h2></div>
+        <span class="student-record-count">{% if selected_course %}{{ selected_course }}{% else %}All courses{% endif %} · {{ term_start|date:'M j' }} – {{ today|date:'M j, Y' }}</span>
+    </div>
+    {% if chart.weeks %}
+    <div class="lms-chart-scroll">
+        <svg class="lms-weekly-chart" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img"
+             aria-labelledby="lms-chart-title lms-chart-description">
+            <title id="lms-chart-title">Weekly logins and resource views</title>
+            <desc id="lms-chart-description">{{ chart.summary }} A dashed line marks your own term average.</desc>
+            {% for tick in chart.ticks %}
+            <line class="lms-chart-grid" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ tick.y|floatformat:1 }}" y2="{{ tick.y|floatformat:1 }}"></line>
+            <text class="lms-chart-axis-label" x="{{ chart.left|add:'-10' }}" y="{{ tick.y|add:'4'|floatformat:1 }}" text-anchor="end">{{ tick.value }}</text>
+            {% endfor %}
+            <line class="lms-chart-axis" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ chart.bottom }}" y2="{{ chart.bottom }}"></line>
+            <line class="lms-chart-average" x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ chart.average_y|floatformat:1 }}" y2="{{ chart.average_y|floatformat:1 }}"></line>
+            {% for week in chart.weeks %}
+            <g>
+                <title>{{ week.title }}</title>
+                <rect class="lms-chart-bar lms-chart-bar--logins" x="{{ week.x|floatformat:1 }}" y="{{ week.login_y|floatformat:1 }}" width="{{ week.bar_width|floatformat:1 }}" height="{{ week.login_height|floatformat:1 }}" rx="2"></rect>
+                <rect class="lms-chart-bar lms-chart-bar--views" x="{{ week.x|floatformat:1 }}" y="{{ week.views_y|floatformat:1 }}" width="{{ week.bar_width|floatformat:1 }}" height="{{ week.views_height|floatformat:1 }}" rx="2"></rect>
+            </g>
+            {% if week.show_label %}<text class="lms-chart-axis-label" x="{{ week.x|add:week.bar_width|floatformat:1 }}" y="{{ chart.bottom|add:'20' }}" text-anchor="middle">{{ week.label }}</text>{% endif %}
+            {% endfor %}
+            <text class="lms-chart-average-label" x="{{ chart.right }}" y="{{ chart.average_y|add:'-6'|floatformat:1 }}" text-anchor="end">Your average: {{ chart.average }} actions / week</text>
+            <text class="lms-chart-axis-title" x="16" y="128" transform="rotate(-90 16 128)" text-anchor="middle">Actions</text>
+            <text class="lms-chart-axis-title" x="497" y="272" text-anchor="middle">Week starting</text>
+        </svg>
+    </div>
+    <ul class="lms-chart-legend" aria-label="Weekly activity chart key">
+        <li><span class="lms-chart-key lms-chart-key--logins" aria-hidden="true"></span>Logins</li>
+        <li><span class="lms-chart-key lms-chart-key--views" aria-hidden="true"></span>Resource views</li>
+        <li><span class="lms-chart-key lms-chart-key--average" aria-hidden="true"></span>Your term average</li>
+    </ul>
+    <p class="lms-chart-summary">{{ chart.summary }} Activity is personal to you; no other students are compared.</p>
+    {% else %}
+    <p class="student-empty-copy">Weekly activity will appear when current-term learning-platform records are available.</p>
+    {% endif %}
+</section>
+
+<section class="student-detail-panel lms-calendar-panel" aria-labelledby="lms-calendar-title">
+    <div class="student-panel-heading">
+        <div><p class="eyebrow">Recent activity</p><h2 id="lms-calendar-title">Activity calendar</h2></div>
+    </div>
+    <div class="lms-calendar-scroll">
+        <div class="lms-calendar">
+            <div class="lms-calendar-day-labels" aria-hidden="true">
+                <span></span>
+                <span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span></span>
+            </div>
+            <div class="lms-calendar-weeks" role="group" aria-label="Daily learning activity. Select a day to filter the table.">
+                {% for week in calendar_weeks %}
+                <div class="lms-calendar-week">
+                    <span class="lms-calendar-month">{{ week.label }}</span>
+                    <div class="lms-calendar-days">
+                        {% for day in week.days %}
+                    {% if day.empty %}
+                    <span class="lms-heatmap-cell lms-heatmap-cell--empty" aria-hidden="true"></span>
+                    {% else %}
+                        <a class="lms-heatmap-cell lms-heatmap-cell--{{ day.intensity }}{% if day.selected %} is-selected{% endif %}"
+                           href="{{ day.href }}"
+                           title="{{ day.title }}" aria-label="{{ day.title }}. Select to filter activity table."
+                           {% if day.selected %}aria-current="date"{% endif %}>{{ day.day }}</a>
+                    {% endif %}
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    <ul class="lms-heatmap-legend" aria-label="Activity levels">
+        <li><span class="lms-heatmap-cell lms-heatmap-cell--0" aria-hidden="true"></span>No activity</li>
+        <li><span class="lms-heatmap-cell lms-heatmap-cell--1" aria-hidden="true"></span>1–2 actions</li>
+        <li><span class="lms-heatmap-cell lms-heatmap-cell--2" aria-hidden="true"></span>3–5 actions</li>
+        <li><span class="lms-heatmap-cell lms-heatmap-cell--3" aria-hidden="true"></span>6+ actions</li>
+    </ul>
+</section>
+
+<section class="student-detail-panel tracker-course-panel lms-course-panel" aria-labelledby="lms-course-title">
+    <div class="student-panel-heading">
+        <div><p class="eyebrow">Your learning</p><h2 id="lms-course-title">Engagement by course</h2></div>
+    </div>
+    <div class="tracker-course-rates">
+        {% for course in summary.courses %}
+        <a class="tracker-course-rate{% if selected_course == course.course_code %} is-selected{% endif %}"
+           href="{% for link in course_links %}{% if link.value == course.course_code %}{{ link.href }}{% endif %}{% endfor %}"
+           aria-label="Filter by {{ course.course_code }}, {{ course.logins }} logins and {{ course.views }} resource views">
+            <span class="tracker-course-rate__heading">
+                <strong>{{ course.course_code }} · {{ course.course_name }}</strong>
+                <span>{{ course.logins }} logins · {{ course.views }} views</span>
+            </span>
+            <span class="lms-course-last-active">Last active: {{ course.last_active|date:'M j, Y'|default:'Not recorded' }}</span>
+            <span class="tracker-course-progress" role="progressbar" aria-label="{{ course.course_code }} engagement indicator"
+                  aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ course.engagement_score }}">
+                <span class="tracker-course-progress__fill lms-engagement-fill--{{ course.engagement_level }}" style="width: {{ course.engagement_score }}%"></span>
+            </span>
+            {% if course.inactive_14_days %}<span class="lms-inactive-badge">No activity in 14+ days</span>{% endif %}
+        </a>
+        {% empty %}
+        <p class="student-empty-copy">Course engagement will appear when current-term activity is recorded.</p>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="student-detail-panel tracker-insights-panel lms-insights-panel" aria-labelledby="lms-insights-title">
+    <div class="student-panel-heading">
+        <div><p class="eyebrow">Support, not judgement</p><h2 id="lms-insights-title">A few helpful observations</h2></div>
+    </div>
+    <div class="tracker-insights-grid lms-insights-grid">
+        <article class="tracker-insight-card tracker-insight-card--pattern">
+            <h3>Pattern spotted</h3><p>{{ summary.pattern_insight }}</p>
+        </article>
+        {% if summary.prior_active_insight %}
+        <article class="tracker-insight-card tracker-insight-card--positive">
+            <h3>Before that</h3><p>{{ summary.prior_active_insight }}</p>
+        </article>
+        {% endif %}
+        <article class="tracker-insight-card tracker-insight-card--focus">
+            <h3>Focus area</h3><p>{{ summary.focus_insight }}</p>
+        </article>
+    </div>
+    <nav class="tracker-support-actions" aria-label="Learning support">
+        <a class="student-primary-button" href="{% url 'student_mentoring' %}">Request mentoring</a>
+        <a class="student-secondary-button" href="{% url 'student_recommendations' %}">Plan catch-up</a>
+    </nav>
+</section>
+
+<section class="student-detail-panel tracker-table-panel lms-table-panel" aria-labelledby="lms-table-title">
+    <div class="student-panel-heading tracker-table-heading">
+        <div><p class="eyebrow">Your records</p><h2 id="lms-table-title">Learning-platform activity</h2></div>
+        <span class="student-record-count">{{ page_obj.paginator.count }} record{{ page_obj.paginator.count|pluralize }}</span>
+    </div>
+    <form class="tracker-search-form lms-search-form" method="get" action="{% url 'student_lms' %}">
+        <label class="sr-only" for="lms-search">Search activity</label>
+        <input id="lms-search" type="search" name="q" value="{{ search }}" placeholder="Search courses" autocomplete="off">
+        {% if selected_course %}<input type="hidden" name="course" value="{{ selected_course }}">{% endif %}
+        {% if selected_range != 'all' %}<input type="hidden" name="range" value="{{ selected_range }}">{% endif %}
+        {% if selected_date %}<input type="hidden" name="date" value="{{ selected_date|date:'Y-m-d' }}">{% endif %}
+        <input type="hidden" name="sort" value="{{ active_sort }}">
+        <button class="student-secondary-button" type="submit">Search</button>
+    </form>
+
+    <nav class="tracker-filter-list" aria-label="Filter activity by date range">
+        {% for link in range_links %}
+        <a class="tracker-filter-chip{% if link.value == selected_range %} is-active{% endif %}"
+           href="{{ link.href }}"{% if link.value == selected_range %} aria-current="page"{% endif %}>{{ link.label }}</a>
+        {% endfor %}
+        {% if selected_date %}<a class="tracker-filter-chip is-active" href="{{ clear_date_url }}">Date: {{ selected_date|date:'M j' }} · Clear</a>{% endif %}
+    </nav>
+    <nav class="tracker-filter-list tracker-filter-list--courses" aria-label="Filter activity by course">
+        {% for link in course_links %}
+        <a class="tracker-filter-chip{% if link.value == selected_course %} is-active{% endif %}"
+           href="{{ link.href }}"{% if link.value == selected_course %} aria-current="page"{% endif %}>{{ link.label }}</a>
+        {% endfor %}
+    </nav>
+
+    <div class="student-table-wrap tracker-table-wrap">
+        <table class="tracker-table lms-table">
+            <thead>
+                <tr>
+                    {% for header in sort_headers %}
+                    <th scope="col" aria-sort="{{ header.aria_sort }}">
+                        <a href="{{ header.href }}">{{ header.label }}{% if header.arrow %}<span aria-hidden="true"> {{ header.arrow }}</span>{% endif %}</a>
+                    </th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in table_rows %}
+                <tr tabindex="0" data-lms-row
+                    data-course="{{ row.record.course.code }}"
+                    data-course-name="{{ row.record.course.name }}"
+                    data-logins="{{ row.record.login_count }}"
+                    data-views="{{ row.record.resource_views }}"
+                    data-date="{{ row.record.activity_date|date:'M j, Y' }}"
+                    data-status="{{ row.status_label }}"
+                    aria-label="View {{ row.record.course.code }} activity from {{ row.record.activity_date|date:'M j, Y' }}"
+                    aria-keyshortcuts="Enter Space">
+                    <td><strong>{{ row.record.course.code }}</strong> · {{ row.record.course.name }}{% if row.earlier_term %}<span class="tracker-term-badge">Earlier term</span>{% endif %}</td>
+                    <td>{{ row.record.login_count }}</td>
+                    <td>{{ row.record.resource_views }}</td>
+                    <td>{{ row.record.activity_date|date:'M j, Y' }}</td>
+                    <td><span class="tracker-status-pill lms-status-pill--{{ row.status }}">{{ row.status_label }}</span></td>
+                </tr>
+                {% empty %}
+                <tr><td class="tracker-empty-state" colspan="5">No activity matches. Clear the search or choose All.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.has_other_pages %}
+    <nav class="tracker-pagination" aria-label="Activity pages">
+        {% if page_urls.previous %}<a class="student-secondary-button" href="{{ page_urls.previous }}">Previous</a>{% endif %}
+        <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_urls.next %}<a class="student-primary-button" href="{{ page_urls.next }}">Show more</a>{% endif %}
+    </nav>
+    {% endif %}
+</section>
+
+<dialog class="tracker-dialog lms-dialog" id="lms-record-dialog" aria-labelledby="lms-dialog-title">
+    <div class="tracker-dialog__header">
+        <div><p class="eyebrow">Learning-platform record</p><h2 id="lms-dialog-title" data-lms-dialog-course>Activity details</h2></div>
+        <button class="tracker-dialog__close" type="button" data-dialog-close aria-label="Close activity details">×</button>
+    </div>
+    <dl class="tracker-dialog-dates">
+        <div><dt>Course</dt><dd data-lms-dialog-course-name>—</dd></div>
+        <div><dt>Activity date</dt><dd data-lms-dialog-date>—</dd></div>
+        <div><dt>Logins</dt><dd data-lms-dialog-logins>—</dd></div>
+        <div><dt>Resource views</dt><dd data-lms-dialog-views>—</dd></div>
+        <div><dt>Status</dt><dd data-lms-dialog-status>—</dd></div>
+    </dl>
+    <p class="lms-dialog-note">Activity is read from your learning platform and may take up to 24 hours to appear.</p>
+</dialog>
+<div class="tracker-toast" data-lms-toast role="status" aria-live="polite" aria-atomic="true" hidden></div>
+
+{{ data|json_script:"lms-activity-data" }}
+<script defer src="{% static 'riskapp/js/lms_activity.js' %}?v=2"></script>

@@ -3,76 +3,153 @@
 {% block title %}User Accounts | Academic Risk Radar{% endblock %}
 
 {% block content %}
-<section class="page-heading">
-    <div>
-        <p class="eyebrow">Workspace · Administration</p>
-        <h1>User accounts and roles</h1>
-        <p class="page-description">Create institution-scoped accounts and assign a role. Student accounts must be linked to their own student profile.</p>
-    </div>
-</section>
-<div class="card">
-    <h2>Assign a student's primary mentor</h2>
-    <p class="muted">This mentor receives new risk alerts for the student. Both must belong to your institution.</p>
-    <form method="post">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="assign_mentor">
-        {% for field in mentor_assignment_form %}
-        <label>
-            {{ field.label }}
-            {{ field }}
-            {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
-        </label>
+<div class="admin-users-page">
+    <header class="admin-users-hero">
+        <div>
+            <p class="eyebrow">Workspace · Administration</p>
+            <h1>People and access</h1>
+            <p class="page-description">Manage every institution account by role. Student profile and mentor tools are available separately when you need them.</p>
+        </div>
+        <div class="admin-users-hero__counts" aria-label="Institution totals">
+            <div><strong>{{ account_count }}</strong><span>Accounts</span></div>
+            <div><strong>{{ active_account_count }}</strong><span>Active</span></div>
+        </div>
+    </header>
+
+    <section class="admin-users-role-summary" aria-label="Accounts by role">
+        {% for role in role_summary %}
+        <button class="admin-users-role-card" type="button" data-account-role-filter="{{ role.key }}" aria-pressed="false">
+            <span>{{ role.label }}</span>
+            <strong>{{ role.count }}</strong>
+        </button>
         {% endfor %}
-        {% for error in mentor_assignment_form.non_field_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-        <button type="submit">Save mentor assignment</button>
-    </form>
-    <hr>
-    <p class="muted">Auto-assignment matches institution and department, then chooses the eligible mentor with the fewest assigned students.</p>
-    <form method="post">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="auto_assign_mentors">
-        <button type="submit">Auto-assign unassigned students</button>
-    </form>
-</div>
-<div class="card">
-    <h2>Create an account</h2>
-    <p class="muted">Student accounts are created and linked here by an administrator; imports never create accounts or set passwords. To link an existing login, edit its student account and select the unlinked student profile from your institution.</p>
-    <form method="post">
-        {% include 'riskapp/_institution_user_form.html' %}
-    </form>
-</div>
-<div class="card">
-    <h2>Student primary mentors</h2>
-    <table>
-        <thead><tr><th>Student</th><th>Student ID</th><th>Login account</th><th>Primary mentor</th></tr></thead>
-        <tbody>
-        {% for student in students %}
-            <tr>
-                <td>{{ student.name }}</td>
-                <td>{{ student.student_id }}</td>
-                <td>{% if student.user_id %}{{ student.user.username }}{% else %}Not linked{% endif %}</td>
-                <td>{{ student.mentor.name|default:'Unassigned' }}</td>
-            </tr>
-        {% empty %}<tr><td colspan="4">No students in this institution.</td></tr>{% endfor %}
-        </tbody>
-    </table>
-</div>
-<div class="card">
-    <h2>Institution accounts</h2>
-    <table>
-        <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Department</th><th>Status</th><th></th></tr></thead>
-        <tbody>
-        {% for profile in profiles %}
-            <tr>
-                <td>{{ profile.user.username }}</td>
-                <td>{% if profile.role == 'student' %}{{ profile.user.student_profile.name|default:profile.user.get_full_name|default:'—' }}{% else %}{{ profile.user.get_full_name|default:'—' }}{% endif %}</td>
-                <td>{{ profile.get_role_display }}</td>
-                <td>{{ profile.department|default:'—' }}</td>
-                <td>{% if profile.user.is_active %}Active{% else %}Inactive{% endif %}</td>
-                <td><a href="{% url 'admin_user_edit' profile.user_id %}">Edit</a></td>
-            </tr>
-        {% empty %}<tr><td colspan="6">No accounts in this institution.</td></tr>{% endfor %}
-        </tbody>
-    </table>
+    </section>
+
+    <section class="admin-users-panel" aria-labelledby="create-account-heading">
+        <header class="admin-users-panel__heading">
+            <div>
+                <p class="admin-users-panel__eyebrow">New account</p>
+                <h2 id="create-account-heading">Create an account</h2>
+            </div>
+            <span class="admin-users-badge">Institution scoped</span>
+        </header>
+        <p class="admin-users-panel__description">Choose any role. Student profile fields appear only for student accounts; mentor accounts are set up with the mentor role.</p>
+        <form method="post" class="admin-user-form" data-admin-user-form>
+            {% include 'riskapp/_institution_user_form.html' %}
+        </form>
+    </section>
+
+    <section class="admin-users-panel" aria-labelledby="accounts-list-heading" data-account-directory>
+        <header class="admin-users-panel__heading">
+            <div>
+                <p class="admin-users-panel__eyebrow">Access management</p>
+                <h2 id="accounts-list-heading">All institution accounts</h2>
+            </div>
+            <span class="admin-users-badge">{{ account_count }} accounts</span>
+        </header>
+        <div class="admin-users-directory-controls">
+            <label class="admin-user-form__field">
+                Search accounts
+                <input type="search" data-account-search placeholder="Search name, username, role, or department">
+            </label>
+            <button class="button button-secondary" type="button" data-account-role-filter="all" aria-pressed="true">Show all roles</button>
+            <span class="admin-users-directory-count" data-account-count aria-live="polite">{{ account_count }} accounts shown</span>
+        </div>
+        <div class="admin-users-table-wrap">
+            <table class="admin-users-table">
+                <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Department</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                {% for profile in profiles %}
+                    <tr data-account-row data-role="{{ profile.role }}" data-search="{{ profile.user.username|lower }} {% if profile.role == 'student' %}{{ profile.user.student_profile.name|default:''|lower }}{% endif %} {{ profile.user.get_full_name|lower }} {{ profile.get_role_display|lower }} {{ profile.department|lower }}">
+                        <td><strong>{{ profile.user.username }}</strong></td>
+                        <td>{% if profile.role == 'student' %}{{ profile.user.student_profile.name|default:profile.user.get_full_name|default:'—' }}{% else %}{{ profile.user.get_full_name|default:'—' }}{% endif %}</td>
+                        <td>{{ profile.get_role_display }}</td>
+                        <td>{{ profile.department|default:'—' }}</td>
+                        <td><span class="admin-users-status{% if profile.user.is_active %} admin-users-status--active{% else %} admin-users-status--inactive{% endif %}">{% if profile.user.is_active %}Active{% else %}Inactive{% endif %}</span></td>
+                        <td><a class="admin-users-edit-link" href="{% url 'admin_user_edit' profile.user_id %}">Edit</a></td>
+                    </tr>
+                {% empty %}<tr><td class="admin-users-empty" colspan="6">No accounts in this institution yet.</td></tr>{% endfor %}
+                </tbody>
+            </table>
+            <p class="admin-users-empty" data-account-empty hidden>No accounts match these filters.</p>
+        </div>
+    </section>
+
+    <details class="admin-users-panel admin-users-student-tools" id="student-tools">
+        <summary class="admin-users-panel__heading">
+            <div>
+                <p class="admin-users-panel__eyebrow">Student-only tools</p>
+                <h2>Student profiles and mentor assignments</h2>
+            </div>
+            <span class="admin-users-badge">{{ student_page.paginator.count }} students</span>
+        </summary>
+        <p class="admin-users-panel__description">These actions apply to student profiles only; other role accounts are managed in the directory above.</p>
+        <div class="admin-users-student-tools__grid">
+            <section class="admin-users-subpanel" aria-labelledby="mentor-assignment-heading">
+                <h3 id="mentor-assignment-heading">Assign a primary mentor</h3>
+                <p class="admin-users-panel__description">Choose a student and an active mentor from this institution. The mentor receives new risk alerts for that student.</p>
+                <form method="post" class="admin-mentor-form">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="assign_mentor">
+                    {% for field in mentor_assignment_form %}
+                    <label class="admin-user-form__field">
+                        {{ field.label }}
+                        {{ field }}
+                        {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+                    </label>
+                    {% endfor %}
+                    {% for error in mentor_assignment_form.non_field_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+                    <button class="button button-secondary" type="submit">Save mentor assignment</button>
+                </form>
+                <div class="admin-users-auto-assign">
+                    <p><strong>Bulk option:</strong> match unassigned students by department and mentor workload.</p>
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="auto_assign_mentors">
+                        <button class="button button-secondary" type="submit">Auto-assign unassigned students</button>
+                    </form>
+                </div>
+            </section>
+            <section class="admin-users-subpanel" aria-labelledby="student-mentor-list-heading">
+                <header class="admin-users-panel__heading">
+                    <h3 id="student-mentor-list-heading">Student primary mentors</h3>
+                    <span class="admin-users-badge">{{ student_page.paginator.count }} students</span>
+                </header>
+                <div class="admin-users-table-wrap">
+                    <table class="admin-users-table">
+                        <thead><tr><th>Student</th><th>Student ID</th><th>Current login</th><th>Change login</th><th>Primary mentor</th></tr></thead>
+                        <tbody>
+                        {% for student in student_page %}
+                            <tr>
+                                <td>{{ student.name }}</td>
+                                <td>{{ student.student_id }}</td>
+                                <td>{% if student.user_id %}{{ student.user.username }}{% else %}<span class="admin-users-muted">Not linked</span>{% endif %}</td>
+                                <td>
+                                    <form method="post" class="admin-student-account-link-form">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="action" value="link_student_account">
+                                        {{ student.account_link_form.student_id }}
+                                        <label class="sr-only" for="{{ student.account_link_form.account.id_for_label }}">Student login for {{ student.name }} ({{ student.student_id }})</label>
+                                        {{ student.account_link_form.account }}
+                                        <button class="button button-secondary" type="submit">{% if student.user_id %}Change login{% else %}Link login{% endif %}</button>
+                                    </form>
+                                    <span class="admin-users-muted">Accounts linked to another student aren’t available here.</span>
+                                </td>
+                                <td>{% if student.mentor %}{{ student.mentor.name }}{% else %}<span class="admin-users-unassigned">Unassigned</span>{% endif %}</td>
+                            </tr>
+                        {% empty %}<tr><td class="admin-users-empty" colspan="5">No students in this institution yet.</td></tr>{% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% if student_page.has_other_pages %}
+                <nav class="admin-users-pagination" aria-label="Student roster pages">
+                    {% if student_page.has_previous %}<a class="button button-secondary" href="?student_page={{ student_page.previous_page_number }}#student-tools">Previous</a>{% endif %}
+                    <span>Page {{ student_page.number }} of {{ student_page.paginator.num_pages }}</span>
+                    {% if student_page.has_next %}<a class="button button-secondary" href="?student_page={{ student_page.next_page_number }}#student-tools">Next</a>{% endif %}
+                </nav>
+                {% endif %}
+            </section>
+        </div>
+    </details>
 </div>
 {% endblock %}

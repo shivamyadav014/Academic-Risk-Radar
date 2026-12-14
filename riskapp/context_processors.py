@@ -2,7 +2,7 @@ from django.conf import settings
 from django.urls import reverse
 
 from .access import user_role
-from .models import Message, Notification
+from .models import Notification
 
 PAGE_TITLES = {
     'dashboard': 'Overview',
@@ -34,10 +34,12 @@ PAGE_TITLES = {
     'data_imports': 'Data imports',
     'admin_users': 'User accounts',
     'admin_user_edit': 'Edit account',
+    'admin_enrolments': 'Student enrolments',
+    'admin_enrolment_edit': 'Edit enrolment',
     'admin_notification_templates': 'Message templates',
     'admin_notification_template_edit': 'Edit message template',
     'audit_log': 'Audit trail',
-    'privacy_requests': 'Privacy requests',
+    'privacy_requests': 'My data & privacy',
     'privacy_notice': 'Privacy notice',
     'mfa_setup': 'Set up administrator verification',
     'mfa_challenge': 'Verify sign-in',
@@ -61,7 +63,7 @@ ROLE_NAVIGATION = {
         ('student_risk_analysis', 'My risk analysis', 'chart', ('student_risk_analysis',)),
         ('student_recommendations', 'Recommended actions', 'check', ('student_recommendations',)),
         ('student_mentoring', 'Mentoring sessions', 'users', ('student_mentoring',)),
-        ('inbox', 'Notifications', 'bell', (
+        ('inbox', 'Inbox', 'inbox', (
             'inbox', 'inbox_detail', 'notification_inbox', 'student_notifications',
         )),
         ('student_progress', 'My progress', 'chart', ('student_progress',)),
@@ -81,7 +83,7 @@ ROLE_NAVIGATION = {
         ('mentor_interventions', 'Intervention records', 'check', ('mentor_interventions',)),
         ('mentor_sessions', 'Mentoring sessions', 'users', ('mentor_sessions',)),
         ('mentor_progress', 'Progress tracking', 'chart', ('mentor_progress',)),
-        ('inbox', 'Notifications', 'bell', ('inbox', 'inbox_detail', 'notification_inbox')),
+        ('inbox', 'Inbox', 'inbox', ('inbox', 'inbox_detail', 'notification_inbox')),
         (
             'mentor_reports', 'Reports', 'chart',
             ('mentor_reports', 'analytics', 'analytics_export', 'analytics_export_pdf'),
@@ -106,6 +108,12 @@ ROLE_NAVIGATION = {
         ('data_imports', 'Data imports', 'upload', ('data_imports', 'reprocess_quarantined', 'data_import_example')),
         ('admin_users', 'Users & roles', 'users', ('admin_users', 'admin_user_edit')),
         (
+            'admin_enrolments',
+            'Student enrolments',
+            'book',
+            ('admin_enrolments', 'admin_enrolment_edit'),
+        ),
+        (
             'admin_notification_templates',
             'Message templates',
             'mail',
@@ -127,11 +135,16 @@ def current_user_role(request):
     context = {
         'user_role': role,
         'page_title': PAGE_TITLES.get(page_name, 'Workspace'),
+        'prototype_mode': settings.PROTOTYPE_MODE,
         'notifications': [],
         'unread_notification_count': 0,
         'navigation_items': [],
         'shell_display_name': shell_display_name,
+        'mentor_avatar_initials': '',
     }
+    # The notification fragment does not render the application shell.
+    if page_name == 'notification_dropdown':
+        return context
     if role == 'mentor' and page_name == 'index':
         context['page_title'] = 'My mentees'
     if request.user.is_authenticated:
@@ -144,10 +157,17 @@ def current_user_role(request):
         elif role == 'mentor':
             from profiles.models import FacultyMentor
 
+            from .student_mentoring import mentor_initials
+
             mentor = FacultyMentor.objects.filter(user=request.user).only('name').first()
             if mentor:
                 context['shell_display_name'] = mentor.name
-        from .inbox import LEGACY_CATEGORY_MAP, _legacy_scope_queryset, _role_categories
+                context['mentor_avatar_initials'] = mentor_initials(mentor.name)
+        from .inbox import (
+            _legacy_inbox_queryset,
+            _legacy_scope_queryset,
+            _role_scoped_messages,
+        )
 
         profile = getattr(request.user, 'profile', None) if role == 'admin' else None
         institution_id = getattr(profile, 'institution_id', None)
@@ -164,7 +184,11 @@ def current_user_role(request):
                 and page_name in {'inbox', 'inbox_detail', 'notification_inbox'}
                 and url_name == 'student_risk_analysis'
             )
-            if role != 'admin' or url_name != 'data_imports' or institution_id is not None
+            if (
+                role != 'admin'
+                or url_name not in {'data_imports', 'admin_enrolments'}
+                or institution_id is not None
+            )
         ]
         is_student_inbox = role == 'student' and page_name in {'inbox', 'inbox_detail', 'notification_inbox'}
         if page_name == 'notification_dropdown' or is_student_inbox:
@@ -175,7 +199,7 @@ def current_user_role(request):
                     user=request.user,
                     kind='mentor_message',
                     inbox_message__recipient=request.user,
-                    inbox_message__category='mentor',
+                    inbox_message__category__in=('mentor', 'meetings'),
                     read_at__isnull=True,
                 ).count()
                 if is_student_inbox else 0
@@ -186,28 +210,16 @@ def current_user_role(request):
             context['unread_notification_count'] = user_notifications.filter(
                 read_at__isnull=True
             ).count()
-        message_categories = [category for category, _label in _role_categories(role)]
-        if role == 'student':
-            message_categories.append('meetings')
-        elif role in {'mentor', 'instructor', 'hod'}:
-            message_categories.append('internal_note')
-        unread_messages = Message.objects.filter(
-            recipient=request.user,
-            category__in=message_categories,
-            read_at__isnull=True,
+        context['notification_latest_id'] = (
+            _legacy_scope_queryset(request.user, role)
+            .order_by('-pk')
+            .values_list('pk', flat=True)
+            .first()
+            or 0
         )
-        legacy_category_map = dict(LEGACY_CATEGORY_MAP)
-        if role == 'student':
-            legacy_category_map['follow_up'] = 'deadlines'
-        available_categories = {category for category, _label in _role_categories(role)}
-        visible_kinds = [
-            kind for kind, category in legacy_category_map.items()
-            if category in available_categories and (role != 'student' or kind == 'follow_up')
-        ]
-        legacy_inbox_unread = Notification.objects.filter(
-            user=request.user,
-            kind__in=visible_kinds,
-            read_at__isnull=True,
+        unread_messages = _role_scoped_messages(request.user, role).filter(read_at__isnull=True)
+        legacy_inbox_unread = _legacy_inbox_queryset(request.user, role).filter(
+            read_at__isnull=True
         )
         context['inbox_unread_count'] = unread_messages.count() + legacy_inbox_unread.count()
     if role == 'student':

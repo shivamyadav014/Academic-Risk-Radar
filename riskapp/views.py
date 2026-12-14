@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from datetime import timezone as datetime_timezone
 from html import escape
 from io import BytesIO
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import messages
@@ -24,10 +25,10 @@ from django.db.models import (
     CharField,
     Count,
     DurationField,
+    Exists,
     ExpressionWrapper,
     F,
     FloatField,
-    Max,
     OuterRef,
     Q,
     Subquery,
@@ -74,12 +75,14 @@ from ingestion.services import (
 from ingestion.tasks import process_import_file
 from interventions.models import Intervention, MentorChatRequest
 from interventions.services import (
+    close_mentor_chat_request,
     reassign_open_mentor_chat_requests,
 )
 from interventions.services import (
     request_mentor_chat as create_mentor_chat_request,
 )
 from profiles.models import (
+    Course,
     Enrolment,
     FacultyMentor,
     MentorAssignment,
@@ -89,6 +92,7 @@ from profiles.models import (
 )
 from scoring.models import RiskModelVersion, RiskSnapshot
 
+from . import attendance_logic
 from .access import (
     can_export_risk_bands,
     can_manage_student,
@@ -101,19 +105,29 @@ from .access import (
 from .ai_assistant import generate_support_guidance
 from .forms import (
     AiSupportAssistantForm,
+    CourseCatalogForm,
+    EnrolmentProvisioningForm,
     InstitutionUserForm,
     NotificationTemplateForm,
+    StudentAccountLinkForm,
     StudentMentorAssignmentForm,
 )
 from .models import (
+    ActionNote,
+    DataReviewRequest,
+    ExtensionRequest,
+    Message,
     Notification,
     NotificationPreference,
     NotificationTemplate,
     PrivacyNoticeAcknowledgement,
     PrivacyRequest,
     StudentActionProgress,
+    StudentAssignmentNote,
 )
 from .privacy import fulfill_student_erasure
+from .recommended_actions import transition_action_status
+from .risk_analysis import risk_snapshot_quality_data
 from .risk_engine import recommended_actions
 from .services import (
     active_risk_model,
@@ -122,6 +136,10 @@ from .services import (
     record_audit,
     score_student,
 )
+from .services.bands import LABEL as BAND_LABELS
+from .services.bands import TARGET as ACADEMIC_TARGET
+from .services.bands import band as academic_band
+from .student_planner import student_planner_data
 
 
 def get_user_role(request):
@@ -136,6 +154,9 @@ def _intervention_mentor_for_user(user, student):
 
 
 MENTOR_INTERVENTION_TYPES = Intervention.ACTION_TYPE_CHOICES
+MENTOR_INTERVENTION_TYPE_VALUES = {
+    value for value, _label in MENTOR_INTERVENTION_TYPES
+} | {'meeting'}
 
 
 @require_GET
@@ -210,14 +231,12 @@ def api_docs(request):
 
 def _latest_snapshots(students, start_date=None, end_date=None):
     snapshots = RiskSnapshot.objects.filter(student__in=students)
+    snapshots = snapshots.latest_per_student()
     if start_date:
         snapshots = snapshots.filter(computed_at__date__gte=start_date)
     if end_date:
         snapshots = snapshots.filter(computed_at__date__lte=end_date)
-    latest_ids = snapshots.order_by().values('student_id').annotate(
-        latest_id=Max('id')
-    ).values('latest_id')
-    return RiskSnapshot.objects.filter(pk__in=latest_ids)
+    return snapshots
 
 
 def _student_portal_chart_data(student, course_ids=None):
@@ -312,6 +331,29 @@ def _student_portal_chart_data(student, course_ids=None):
             for index in range(len(months))
         )
     ]
+    latest_daily_score_ids = RiskSnapshot.objects.filter(
+        student=student,
+        score_date__gte=start_date,
+        score_date__lte=today,
+    ).annotate(
+        _daily_rank=Window(
+            expression=RowNumber(),
+            partition_by=[F('score_date')],
+            order_by=[F('computed_at').desc(), F('pk').desc()],
+        ),
+    ).filter(
+        _daily_rank=1,
+    ).order_by().values('pk')
+    risk_score_rows = list(
+        RiskSnapshot.objects.filter(
+            pk__in=Subquery(latest_daily_score_ids),
+            status=RiskSnapshot.STATUS_SCORED,
+        )
+        .order_by('score_date')
+        .values_list('score_date', 'score')
+    )
+    risk_score_labels = [day.strftime('%b %d') for day, _score in risk_score_rows]
+    risk_score_values = [round(float(score), 2) for _day, score in risk_score_rows]
     subject_queryset = AssessmentRecord.objects.filter(student=student)
     if course_ids is not None:
         subject_queryset = subject_queryset.filter(course_id__in=course_ids)
@@ -338,7 +380,7 @@ def _student_portal_chart_data(student, course_ids=None):
             ], 'color': 'info'}],
         },
         'assignments': {
-            'type': 'bar', 'labels': month_labels,
+            'type': 'bar', 'labels': month_labels, 'integerAxis': True,
             'datasets': [
                 {'label': 'Submitted', 'data': assignment_values, 'color': 'low'},
                 {'label': 'Not submitted', 'data': assignment_remaining, 'color': 'watch'},
@@ -355,6 +397,11 @@ def _student_portal_chart_data(student, course_ids=None):
             'type': 'line', 'labels': month_labels,
             'datasets': [{'label': 'Mean of available attendance and marks (%)',
                           'data': performance_values, 'color': 'low'}],
+        },
+        'risk_scores': {
+            'type': 'line', 'labels': risk_score_labels,
+            'yAxisTitle': 'Risk score (0-100)', 'tooltipSuffix': ' points',
+            'datasets': [{'label': 'Risk score', 'data': risk_score_values, 'color': 'primary'}],
         },
         'attendance_rows': [[
             month_labels[index],
@@ -376,11 +423,15 @@ def _student_portal_chart_data(student, course_ids=None):
             month_labels[index],
             performance_values[index] if performance_values[index] is not None else 'Not recorded',
         ] for index in range(len(months))],
+        'risk_score_rows': [
+            [label, score] for label, score in zip(risk_score_labels, risk_score_values, strict=True)
+        ],
         'has_attendance': any(value is not None for value in attendance_values),
         'has_assessments': bool(subjects),
         'has_assignments': bool(assignment_by_month),
         'has_lms': bool(lms_by_month),
         'has_performance': any(value is not None for value in performance_values),
+        'has_risk_scores': bool(risk_score_rows),
         'month_changes': {
             'attendance': month_change(attendance_values),
             'assessment': month_change(assessment_values),
@@ -394,7 +445,10 @@ def _student_recommendation_items(student, snapshot):
     if snapshot is None:
         return []
     completed_keys = set(
-        StudentActionProgress.objects.filter(student=student).values_list('action_key', flat=True)
+        StudentActionProgress.objects.filter(
+            student=student,
+            status=StudentActionProgress.STATUS_DONE,
+        ).values_list('action_key', flat=True)
     )
     return [
         {
@@ -407,8 +461,30 @@ def _student_recommendation_items(student, snapshot):
     ]
 
 
-def _mentor_workspace_data(students):
-    now = timezone.localdate()
+def _records_in_semester(queryset, semester):
+    if not semester:
+        return queryset
+    semester_enrolments = Enrolment.objects.filter(
+        student_id=OuterRef('student_id'),
+        course_id=OuterRef('course_id'),
+        semester=semester,
+    )
+    return queryset.annotate(
+        _is_enrolled_in_selected_semester=Exists(semester_enrolments),
+    ).filter(_is_enrolled_in_selected_semester=True)
+
+
+def _academic_record_querysets(students):
+    return (
+        AssessmentRecord.objects.filter(student__in=students),
+        AttendanceRecord.objects.filter(student__in=students),
+        AssignmentSubmission.objects.filter(student__in=students),
+    )
+
+
+def _mentor_workspace_data(students, mentor_user_id, semester=None):
+    snapshot_cutoff = timezone.now()
+    now = timezone.localdate(snapshot_cutoff)
     month_index = now.year * 12 + now.month - 1
     months = []
     for offset in range(5, -1, -1):
@@ -416,7 +492,10 @@ def _mentor_workspace_data(students):
         months.append(datetime(year, zero_based_month + 1, 1).date())
     month_start = months[0]
     student_ids = students.values('pk')
-    snapshots = RiskSnapshot.objects.filter(student_id__in=student_ids).annotate(
+    snapshots = RiskSnapshot.objects.filter(
+        student_id__in=student_ids,
+        computed_at__lte=snapshot_cutoff,
+    ).annotate(
         rank=Window(
             expression=RowNumber(),
             partition_by=[F('student_id')],
@@ -427,30 +506,34 @@ def _mentor_workspace_data(students):
     for snapshot in snapshots:
         snapshots_by_student.setdefault(snapshot.student_id, []).append(snapshot)
 
+    attendance_records = _records_in_semester(
+        AttendanceRecord.objects.filter(student_id__in=student_ids),
+        semester,
+    )
     attendance = dict(
-        AttendanceRecord.objects.filter(student_id__in=student_ids)
-        .values('student_id').annotate(average=Avg('percentage'))
+        attendance_records.values('student_id')
+        .annotate(average=Avg('percentage'))
         .values_list('student_id', 'average')
     )
+    assessment_records = _records_in_semester(
+        AssessmentRecord.objects.filter(student_id__in=student_ids),
+        semester,
+    )
     assessments = dict(
-        AssessmentRecord.objects.filter(student_id__in=student_ids)
-        .values('student_id').annotate(average=Avg(ExpressionWrapper(
+        assessment_records.values('student_id').annotate(average=Avg(ExpressionWrapper(
             F('score') * 100.0 / F('max_score'), output_field=FloatField(),
-        )))
-        .values_list('student_id', 'average')
+        ))).values_list('student_id', 'average')
     )
     assignments = {
         row['student_id']: row
-        for row in AssignmentSubmission.objects.filter(student_id__in=student_ids)
+        for row in _records_in_semester(
+            AssignmentSubmission.objects.filter(student_id__in=student_ids),
+            semester,
+        )
         .values('student_id').annotate(
             total=Count('pk'), submitted=Count('pk', filter=Q(submitted=True)),
         )
     }
-    semesters = dict(
-        Enrolment.objects.filter(student_id__in=student_ids)
-        .values('student_id').annotate(semester=Max('semester'))
-        .values_list('student_id', 'semester')
-    )
     last_sessions = Intervention.objects.filter(student_id__in=student_ids).annotate(
         rank=Window(
             expression=RowNumber(),
@@ -468,10 +551,16 @@ def _mentor_workspace_data(students):
         history = snapshots_by_student.get(student_id, [])
         current = history[0] if history else None
         previous = history[1] if len(history) > 1 else None
-        if current:
+        if current and current.status == RiskSnapshot.STATUS_SCORED:
             bands[current.band] = bands.get(current.band, 0) + 1
         trend = 'Not available' if current is None else 'Steady'
-        if current and previous and current.model_version_id == previous.model_version_id:
+        if (
+            current
+            and current.status == RiskSnapshot.STATUS_SCORED
+            and previous
+            and previous.status == RiskSnapshot.STATUS_SCORED
+            and current.model_version_id == previous.model_version_id
+        ):
             if current.score < previous.score:
                 trend = 'Improving'
                 improving_count += 1
@@ -483,14 +572,17 @@ def _mentor_workspace_data(students):
         rows.append({
             'student': student,
             'snapshot': current,
-            'risk_band': current.band if current else '',
+            'risk_band': (
+                current.band
+                if current and current.status == RiskSnapshot.STATUS_SCORED
+                else 'insufficient_data' if current else ''
+            ),
             'attendance': attendance.get(student_id),
             'assessment': assessments.get(student_id),
             'assignment_completion': (
                 round(assignment['submitted'] * 100 / assignment['total'], 1)
                 if assignment.get('total') else None
             ),
-            'semester': semesters.get(student_id, ''),
             'trend': trend,
             'factors': factor_rows[:3],
             'next_action': actions[0]['action'] if actions else 'Review the latest academic information together.',
@@ -499,9 +591,10 @@ def _mentor_workspace_data(students):
     band_order = {'high': 0, 'elevated': 1, 'watch': 2, 'low': 3, '': 4}
     rows.sort(key=lambda row: (band_order.get(row['risk_band'], 4), row['student'].name.casefold()))
 
-    monthly_latest = RiskSnapshot.objects.filter(
+    monthly_latest_ids = RiskSnapshot.objects.filter(
         student_id__in=student_ids,
         computed_at__date__gte=month_start,
+        computed_at__lte=snapshot_cutoff,
     ).annotate(
         month=TruncMonth('computed_at'),
         rank=Window(
@@ -509,7 +602,13 @@ def _mentor_workspace_data(students):
             partition_by=[F('student_id'), TruncMonth('computed_at')],
             order_by=[F('computed_at').desc(), F('pk').desc()],
         ),
-    ).filter(rank=1).order_by().values('month').annotate(
+    ).filter(rank=1).order_by().values('pk')
+    monthly_latest = RiskSnapshot.objects.filter(
+        pk__in=Subquery(monthly_latest_ids),
+        status=RiskSnapshot.STATUS_SCORED,
+    ).annotate(
+        month=TruncMonth('computed_at'),
+    ).order_by().values('month').annotate(
         high=Count('student_id', filter=Q(band=RiskSnapshot.RISK_HIGH), distinct=True),
         medium=Count(
             'student_id',
@@ -532,7 +631,10 @@ def _mentor_workspace_data(students):
         item['share'] = round(item['count'] * 100 / total_with_snapshot, 1) if total_with_snapshot else 0
     trend_data = {
         'type': 'line',
-        'labels': [month.strftime('%b') for month in months],
+        'labels': [month.strftime('%b %Y') for month in months],
+        'integerAxis': True,
+        'yAxisTitle': 'Mentees with high support signal',
+        'tooltipSuffix': ' mentees',
         'datasets': [{
             'label': 'High support signal',
             'data': [trend_by_month[month]['high'] if month in trend_by_month else None for month in months],
@@ -541,7 +643,7 @@ def _mentor_workspace_data(students):
     }
     trend_rows = [
         [
-            month.strftime('%b'),
+            month.strftime('%b %Y'),
             trend_by_month[month]['high'] if month in trend_by_month else 'Not recorded',
         ]
         for month in months
@@ -549,6 +651,7 @@ def _mentor_workspace_data(students):
     distribution_rows = [[item['label'], item['count'], item['share']] for item in risk_distribution]
     distribution_data = {
         'type': 'doughnut',
+        'tooltipSuffix': ' mentees',
         'labels': [item['label'] for item in risk_distribution],
         'datasets': [{
             'label': 'Assigned mentees',
@@ -556,32 +659,55 @@ def _mentor_workspace_data(students):
             'colors': ['low', 'watch', 'high'],
         }],
     }
+    active_alerts = Alert.objects.filter(
+        student__in=students,
+        mentor__user_id=mentor_user_id,
+        status__in=(
+            Alert.STATUS_PENDING,
+            Alert.STATUS_ACKNOWLEDGED,
+            Alert.STATUS_ESCALATED,
+        ),
+    ).select_related('student', 'risk_snapshot').order_by(
+        F('breach_at').asc(nulls_last=True),
+        '-created_at',
+    )
+    mentor_total = students.count()
     return {
         'mentee_rows': rows,
+        'mentor_alert_rows': list(active_alerts[:6]),
+        'mentor_alert_count': active_alerts.count(),
         'mentor_risk_distribution': risk_distribution,
+        'mentor_snapshot_count': total_with_snapshot,
+        'mentor_missing_snapshot_count': mentor_total - total_with_snapshot,
+        'mentor_distribution_has_data': total_with_snapshot > 0,
         'mentor_distribution_chart': distribution_data,
         'mentor_distribution_headers': ['Risk band', 'Mentees', 'Share (%)'],
         'mentor_distribution_rows': distribution_rows,
         'mentor_trend_chart': trend_data,
         'mentor_trend_headers': ['Month', 'High support signal mentees'],
         'mentor_trend_rows': trend_rows,
-        'mentor_total': students.count(),
+        'mentor_trend_month_count': len(trend_by_month),
+        'mentor_trend_has_data': len(trend_by_month) >= 2,
+        'mentor_total': mentor_total,
         'mentor_high_count': bands['high'],
         'mentor_medium_count': bands['watch'] + bands['elevated'],
         'mentor_at_risk_count': bands['high'] + bands['watch'] + bands['elevated'],
         'mentor_improving_count': improving_count,
         'mentor_last_six_months': months,
-        'mentor_semesters': sorted({row['semester'] for row in rows if row['semester']}),
     }
 
 
 def _intervention_outcome_metrics(students):
     interventions = Intervention.objects.filter(student__in=students)
     before_snapshot = RiskSnapshot.objects.filter(
-        student_id=OuterRef('student_id'), computed_at__lte=OuterRef('created_at')
+        student_id=OuterRef('student_id'),
+        computed_at__lte=OuterRef('created_at'),
+        status=RiskSnapshot.STATUS_SCORED,
     ).order_by('-computed_at')
     after_snapshot = RiskSnapshot.objects.filter(
-        student_id=OuterRef('student_id'), computed_at__gte=OuterRef('followed_up_at')
+        student_id=OuterRef('student_id'),
+        computed_at__gte=OuterRef('followed_up_at'),
+        status=RiskSnapshot.STATUS_SCORED,
     ).order_by('computed_at')
     outcomes = interventions.filter(followed_up_at__isnull=False).annotate(
         before_score=Subquery(before_snapshot.values('score')[:1]),
@@ -746,7 +872,7 @@ def _analytics_scope(request):
         ).distinct()
     filters = {
         key: request.GET.get(key, '').strip()
-        for key in ('band', 'department', 'programme', 'course', 'semester', 'from', 'to')
+        for key in ('band', 'department', 'programme', 'course', 'from', 'to')
     }
     if role == 'instructor' and filters['course'] and filters['course'] not in assigned_course_codes:
         students = students.none()
@@ -763,8 +889,6 @@ def _analytics_scope(request):
             student_filters[key] = filters[key]
     if filters['course']:
         student_filters['enrolments__course__code'] = filters['course']
-    if filters['semester']:
-        student_filters['enrolments__semester'] = filters['semester']
     if student_filters:
         students = students.filter(**student_filters).distinct()
     start_date = parse_date(filters['from']) if filters['from'] else None
@@ -1029,7 +1153,6 @@ def dashboard(request):
         'from': request.GET.get('from', '').strip(),
         'to': request.GET.get('to', '').strip(),
         'course': request.GET.get('course', '').strip(),
-        'semester': request.GET.get('semester', '').strip(),
     }
     try:
         start_date = parse_date(filter_values['from']) if filter_values['from'] else None
@@ -1042,6 +1165,8 @@ def dashboard(request):
     if start_date and end_date and start_date > end_date:
         messages.error(request, 'The dashboard start date must be on or before its end date.')
         return redirect('dashboard')
+    now = timezone.now()
+    today = timezone.localdate(now)
 
     scoped_students = (
         institution_students(request.user)
@@ -1057,21 +1182,7 @@ def dashboard(request):
         selected_mentor_semester = request.GET.get('semester', '').strip()
         if selected_mentor_semester not in mentor_semesters:
             selected_mentor_semester = ''
-        elif selected_mentor_semester:
-            scoped_students = scoped_students.filter(
-                enrolments__semester=selected_mentor_semester,
-            ).distinct()
     student_record = scoped_students.first() if role == 'student' else None
-    student_semesters = list(
-        student_record.enrolments.order_by().values_list('semester', flat=True).distinct().order_by('semester')
-    ) if student_record else []
-    selected_semester = filter_values['semester'] if role == 'student' else ''
-    if selected_semester and selected_semester not in student_semesters:
-        return HttpResponseBadRequest('Select one of your enrolled semesters.')
-    selected_semester_course_ids = (
-        student_record.enrolments.filter(semester=selected_semester).values_list('course_id', flat=True)
-        if student_record and selected_semester else None
-    )
     courses = scoped_students.values_list(
         'enrolments__course__code', flat=True
     ).exclude(enrolments__course__code__isnull=True).distinct().order_by(
@@ -1121,7 +1232,6 @@ def dashboard(request):
         all_alerts = all_alerts.filter(created_at__date__gte=start_date)
     if end_date:
         all_alerts = all_alerts.filter(created_at__date__lte=end_date)
-    now = timezone.now()
     open_alerts = all_alerts.exclude(status=Alert.STATUS_RESOLVED)
     overdue_follow_ups = Intervention.objects.filter(
         student__in=scoped_students,
@@ -1137,9 +1247,10 @@ def dashboard(request):
             follow_up_due_at__date__lte=end_date
         )
     all_latest = _latest_snapshots(scoped_students, start_date, end_date)
+    scored_latest = all_latest.filter(status=RiskSnapshot.STATUS_SCORED)
     distribution_rows = {
         row['band']: row['count']
-        for row in all_latest.values('band').annotate(count=Count('pk'))
+        for row in scored_latest.values('band').annotate(count=Count('pk'))
     }
     risk_distribution = [
         {
@@ -1161,6 +1272,10 @@ def dashboard(request):
         )
     ]
     summary['total_students'] = all_latest.values('student_id').distinct().count()
+    summary['scored_students'] = scored_latest.count()
+    summary['insufficient_data_students'] = all_latest.filter(
+        status=RiskSnapshot.STATUS_INSUFFICIENT_DATA,
+    ).count()
     summary['high_risk_students'] = distribution_rows.get(RiskSnapshot.RISK_HIGH, 0)
     summary['medium_risk_students'] = distribution_rows.get(RiskSnapshot.RISK_WATCH, 0)
     summary['watch_students'] = distribution_rows.get(RiskSnapshot.RISK_WATCH, 0)
@@ -1171,25 +1286,46 @@ def dashboard(request):
         trend_start = trend_end
     if (trend_end - trend_start).days > 89:
         trend_start = trend_end - timedelta(days=89)
-    assessment_records = AssessmentRecord.objects.filter(student__in=scoped_students)
-    attendance_records = AttendanceRecord.objects.filter(student__in=scoped_students)
-    assignment_records = AssignmentSubmission.objects.filter(student__in=scoped_students)
-    if selected_semester_course_ids is not None:
-        assessment_records = assessment_records.filter(course_id__in=selected_semester_course_ids)
-        attendance_records = attendance_records.filter(course_id__in=selected_semester_course_ids)
-        assignment_records = assignment_records.filter(course_id__in=selected_semester_course_ids)
+    assessment_records, attendance_records, assignment_records = (
+        _academic_record_querysets(scoped_students)
+    )
+    if role == 'mentor':
+        assessment_records = _records_in_semester(
+            assessment_records,
+            selected_mentor_semester,
+        )
+        attendance_records = _records_in_semester(
+            attendance_records,
+            selected_mentor_semester,
+        )
+        assignment_records = _records_in_semester(
+            assignment_records,
+            selected_mentor_semester,
+        )
+    if role == 'student':
+        metric_start_date = start_date
+        metric_end_date = end_date
+        metric_start_date = max(
+            filter(None, (metric_start_date, settings.CURRENT_TERM_START)),
+        )
+        metric_end_date = min(
+            filter(None, (metric_end_date, today)),
+        )
+    else:
+        metric_start_date = start_date
+        metric_end_date = end_date
     if allowed_course_ids is not None:
         assessment_records = assessment_records.filter(course_id__in=allowed_course_ids)
         attendance_records = attendance_records.filter(course_id__in=allowed_course_ids)
         assignment_records = assignment_records.filter(course_id__in=allowed_course_ids)
-    if start_date:
-        assessment_records = assessment_records.filter(recorded_on__gte=start_date)
-        attendance_records = attendance_records.filter(recorded_on__gte=start_date)
-        assignment_records = assignment_records.filter(due_date__gte=start_date)
-    if end_date:
-        assessment_records = assessment_records.filter(recorded_on__lte=end_date)
-        attendance_records = attendance_records.filter(recorded_on__lte=end_date)
-        assignment_records = assignment_records.filter(due_date__lte=end_date)
+    if metric_start_date:
+        assessment_records = assessment_records.filter(recorded_on__gte=metric_start_date)
+        attendance_records = attendance_records.filter(recorded_on__gte=metric_start_date)
+        assignment_records = assignment_records.filter(due_date__gte=metric_start_date)
+    if metric_end_date:
+        assessment_records = assessment_records.filter(recorded_on__lte=metric_end_date)
+        attendance_records = attendance_records.filter(recorded_on__lte=metric_end_date)
+        assignment_records = assignment_records.filter(due_date__lte=metric_end_date)
     daily_assessments = list(
         assessment_records.filter(
             recorded_on__gte=trend_start,
@@ -1304,41 +1440,73 @@ def dashboard(request):
             F('score') * 100.0 / F('max_score'), output_field=FloatField()
         ))
     )['value']
-    assignment_counts = assignment_records.aggregate(
-        total=Count('pk'),
-        submitted=Count('pk', filter=Q(submitted=True)),
+    student_dashboard = {}
+    if student_record is not None:
+        from .student_dashboard import student_dashboard_data
+
+        student_dashboard = student_dashboard_data(
+            student_record,
+            today,
+            now,
+        )
+        assignment_completion_rate = student_dashboard[
+            'assignment_summary'
+        ]['submission_rate']
+        assignment_total = student_dashboard['assignment_summary']['total_count']
+        lms_summary = student_dashboard['lms_summary']
+    else:
+        assignment_counts = assignment_records.aggregate(
+            total=Count('pk'),
+            submitted=Count('pk', filter=Q(submitted=True)),
+        )
+        assignment_completion_rate = (
+            round(assignment_counts['submitted'] * 100 / assignment_counts['total'], 1)
+            if assignment_counts['total'] else None
+        )
+        assignment_total = assignment_counts['total']
+    average_attendance_band = (
+        academic_band(averages) if averages is not None and averages > 0 else None
+    )
+    average_assessment_band = (
+        academic_band(performance_average)
+        if performance_average is not None and performance_average > 0 else None
+    )
+    assignment_completion_band = (
+        academic_band(assignment_completion_rate)
+        if assignment_completion_rate is not None and assignment_completion_rate > 0 else None
     )
     lms_records = LmsActivity.objects.filter(student__in=scoped_students)
-    if selected_semester_course_ids is not None:
-        lms_records = lms_records.filter(course_id__in=selected_semester_course_ids)
     if allowed_course_ids is not None:
         lms_records = lms_records.filter(course_id__in=allowed_course_ids)
-    if start_date:
-        lms_records = lms_records.filter(activity_date__gte=start_date)
-    if end_date:
-        lms_records = lms_records.filter(activity_date__lte=end_date)
-    lms_summary = lms_records.aggregate(
-        active_days=Count('activity_date', distinct=True),
-        logins=Sum('login_count'),
-        resource_views=Sum('resource_views'),
-    )
-    student_attendance_records = (
-        attendance_records.select_related('course').order_by('-recorded_on')[:5]
-        if student_record else []
-    )
-    student_assessment_records = (
-        assessment_records.select_related('course').order_by('-recorded_on')[:5]
-        if student_record else []
-    )
-    student_assignment_records = (
-        assignment_records.select_related('course').order_by('-due_date')[:5]
-        if student_record else []
-    )
-    student_lms_records = (
-        lms_records.select_related('course').order_by('-activity_date')[:5]
-        if student_record else []
-    )
+    if metric_start_date:
+        lms_records = lms_records.filter(activity_date__gte=metric_start_date)
+    if metric_end_date:
+        lms_records = lms_records.filter(activity_date__lte=metric_end_date)
+    if student_record is None:
+        lms_summary = lms_records.aggregate(
+            active_days=Count('activity_date', distinct=True),
+            logins=Sum('login_count'),
+            resource_views=Sum('resource_views'),
+        )
     student_snapshot = snapshots.first() if role == 'student' else None
+    student_historical_snapshot = None
+    if (
+        student_record is not None
+        and student_snapshot is not None
+        and student_snapshot.status == RiskSnapshot.STATUS_INSUFFICIENT_DATA
+    ):
+        student_historical_snapshot = RiskSnapshot.objects.filter(
+            student_id=student_record.pk,
+            status=RiskSnapshot.STATUS_SCORED,
+        ).filter(
+            Q(computed_at__lt=student_snapshot.computed_at)
+            | Q(computed_at=student_snapshot.computed_at, pk__lt=student_snapshot.pk)
+        ).order_by('-computed_at', '-pk').first()
+    student_risk_quality = (
+        risk_snapshot_quality_data(student_record, student_snapshot, now=now)
+        if student_record is not None and student_snapshot is not None
+        else {'notice': False, 'factors': [], 'computed_at_label': ''}
+    )
     student_history = (
         student_record.risk_snapshots.select_related('model_version').order_by('-computed_at')[:6]
         if student_record else []
@@ -1349,9 +1517,10 @@ def dashboard(request):
             student=student_record,
             status__in=MentorChatRequest.OPEN_STATUSES,
         ).first()
-    support_actions = _student_recommendation_items(student_record, student_snapshot) if student_record else []
+    support_actions = student_dashboard.get('support_actions', [])
+    student_recent_activity = student_dashboard.get('activity_feed', [])
     student_chart_data = (
-        _student_portal_chart_data(student_record, selected_semester_course_ids)
+        _student_portal_chart_data(student_record)
         if student_record else {}
     )
     teaching_sections = []
@@ -1372,7 +1541,17 @@ def dashboard(request):
     follow_up_items = Intervention.objects.filter(
         student__in=scoped_students,
         follow_up_due_at__isnull=False,
-    ).select_related('student').order_by('follow_up_due_at')[:10]
+    )
+    if role == 'mentor':
+        follow_up_items = follow_up_items.filter(
+            status__in=(Intervention.STATUS_PLANNED, Intervention.STATUS_FOLLOW_UP),
+            follow_up_due_at__gte=now,
+            followed_up_at__isnull=True,
+        )
+    if role == 'student':
+        follow_up_items = Intervention.objects.none()
+    else:
+        follow_up_items = follow_up_items.select_related('student').order_by('follow_up_due_at')[:10]
     intervention_count = Intervention.objects.filter(student__in=scoped_students).count()
     department_distribution = []
     if role == 'dean':
@@ -1442,12 +1621,16 @@ def dashboard(request):
         _intervention_outcome_metrics(scoped_students)
         if role in {'hod', 'dean'} else None
     )
-    mentor_data = _mentor_workspace_data(scoped_students) if role == 'mentor' else {}
+    mentor_data = {}
     mentor_profile = FacultyMentor.objects.filter(user=request.user).first() if role == 'mentor' else None
     if role == 'mentor':
+        mentor_data = _mentor_workspace_data(
+            scoped_students,
+            request.user.pk,
+            selected_mentor_semester,
+        )
         mentor_data['mentor_semesters'] = mentor_semesters
         mentor_data['selected_mentor_semester'] = selected_mentor_semester
-        mentor_data['mentor_demo_data'] = settings.DEBUG
     dashboard_templates = {
         'student': 'riskapp/student/dashboard.html',
         'instructor': 'riskapp/dashboard_instructor.html',
@@ -1477,19 +1660,32 @@ def dashboard(request):
         'trend_start': trend_start,
         'trend_end': trend_end,
         'average_attendance': averages,
-        'average_assessment': performance_average,
-        'assignment_total': assignment_counts['total'],
-        'assignment_completion_rate': (
-            round(assignment_counts['submitted'] * 100 / assignment_counts['total'], 1)
-            if assignment_counts['total'] else None
+        'average_attendance_band': average_attendance_band,
+        'average_attendance_label': (
+            BAND_LABELS[average_attendance_band] if average_attendance_band else None
         ),
+        'average_assessment': performance_average,
+        'average_assessment_band': average_assessment_band,
+        'average_assessment_label': (
+            BAND_LABELS[average_assessment_band] if average_assessment_band else None
+        ),
+        'assignment_total': assignment_total,
+        'assignment_completion_rate': assignment_completion_rate,
+        'assignment_completion_band': assignment_completion_band,
+        'assignment_completion_label': (
+            BAND_LABELS[assignment_completion_band] if assignment_completion_band else None
+        ),
+        'academic_target': ACADEMIC_TARGET,
         'lms_summary': lms_summary,
         'student_record': student_record,
-        'student_attendance_records': student_attendance_records,
-        'student_assessment_records': student_assessment_records,
-        'student_assignment_records': student_assignment_records,
-        'student_lms_records': student_lms_records,
+        'student_recent_activity': student_recent_activity,
+        'student_dashboard_data': student_dashboard,
+        'student_dashboard_next_session': student_dashboard.get('next_session'),
+        'student_mentor_initials': student_dashboard.get('mentor_initials', ''),
+        'student_data_stale_sources': student_dashboard.get('stale_sources', []),
         'student_snapshot': student_snapshot,
+        'student_historical_snapshot': student_historical_snapshot,
+        'student_risk_quality': student_risk_quality,
         'student_history': student_history,
         'open_chat_request': open_chat_request,
         'support_actions': support_actions,
@@ -1500,9 +1696,9 @@ def dashboard(request):
             'assignments': ['Month', 'Submitted', 'Not submitted'],
             'lms': ['Month', 'Logins', 'Resource views'],
             'performance': ['Month', 'Mean recorded percentage'],
+            'risk_scores': ['Date', 'Risk score'],
         },
-        'student_semesters': student_semesters,
-        'selected_semester': selected_semester,
+        'current_term_start': settings.CURRENT_TERM_START,
         'teaching_sections': teaching_sections,
         'department_sections': department_sections,
         'follow_up_items': follow_up_items,
@@ -1559,6 +1755,7 @@ def request_mentor_chat(request):
 @require_GET
 def student_portal_section(request, section):
     from .inbox import _legacy_scope_queryset
+    from .student_mentoring import mentor_initials
 
     student = get_object_or_404(
         visible_students(request.user)
@@ -1566,14 +1763,66 @@ def student_portal_section(request, section):
         .prefetch_related('enrolments__course', 'enrolments__section'),
         user=request.user,
     )
-    attendance_records = student.attendance_records.select_related('course').order_by('-recorded_on')[:50]
+    profile_programme = ''
+    profile_department = ''
+    mentor_avatar_initials = ''
+    if section == 'profile':
+        profile_programme = (student.programme or '').strip()
+        profile_department = (student.department or '').strip()
+        if profile_programme and profile_department:
+            if profile_programme.casefold() == profile_department.casefold():
+                profile_department = ''
+            elif profile_programme.casefold().endswith(profile_department.casefold()):
+                programme_prefix = profile_programme[:-len(profile_department)]
+                if programme_prefix and programme_prefix[-1] in ' \t-/·':
+                    profile_programme = programme_prefix.rstrip(' \t-/·')
+        if student.mentor:
+            mentor_avatar_initials = mentor_initials(student.mentor.name, student.mentor.email)
+    attendance_courses = []
+    attendance_history = []
+    attendance_trend = {
+        'labels': [],
+        'datasets': [],
+        'date_range': '',
+        'target': attendance_logic.TARGET,
+        'target_label': attendance_logic.TARGET_LABEL,
+        'percent_min': attendance_logic.PERCENT_MIN,
+        'percent_max': attendance_logic.PERCENT_MAX,
+        'band_ranges': attendance_logic.BAND_RANGES,
+        'band_legend': attendance_logic.BAND_LEGEND,
+    }
+    if section == 'attendance':
+        attendance_rows = list(
+            student.attendance_records.values(
+                'pk',
+                'course_id',
+                'attended',
+                'total',
+                'recorded_on',
+                course_code=F('course__code'),
+                course_name=F('course__name'),
+            )
+            .order_by('recorded_on', 'pk')
+        )
+        attendance_courses = attendance_logic.summarize(attendance_rows)
+        attendance_history = attendance_logic.add_deltas(attendance_rows)[:50]
+        attendance_trend = attendance_logic.chart_payload(
+            attendance_rows,
+            timezone.localdate() - timedelta(days=365),
+        )
     assessment_records = student.assessment_records.select_related('course').order_by('-recorded_on')[:50]
-    assignment_records = student.assignments.select_related('course').order_by('-due_date')[:50]
+    assignment_records = (
+        student.assignments.select_related('course').order_by('-due_date')[:50]
+        if section == 'assignments' else []
+    )
     lms_records = student.lms_activity.select_related('course').order_by('-activity_date')[:50]
     snapshot = student.risk_snapshots.select_related('model_version').order_by(
         '-computed_at', '-pk'
     ).first()
-    interventions = Intervention.objects.filter(student=student).select_related('mentor').order_by('-created_at')[:20]
+    interventions = (
+        Intervention.objects.filter(student=student).select_related('mentor').order_by('-created_at')[:20]
+        if section != 'planner' else []
+    )
     notifications = _legacy_scope_queryset(request.user, 'student').order_by('-created_at')[:20]
     open_chat_request = MentorChatRequest.objects.filter(
         student=student,
@@ -1643,32 +1892,57 @@ def student_portal_section(request, section):
     }
     if section not in section_context:
         raise Http404
+    profile_courses = []
+    if section == 'profile':
+        enrolments_by_course = {}
+        course_ids = set()
+        for enrolment in student.enrolments.all():
+            course_ids.add(enrolment.course_id)
+            enrolments_by_course.setdefault(enrolment.course_id, []).append(enrolment)
+
+        for records in (
+            student.attendance_records,
+            student.assessment_records,
+            student.assignments,
+            student.lms_activity,
+        ):
+            course_ids.update(records.values_list('course_id', flat=True))
+
+        institution_courses = Course.objects.filter(pk__in=course_ids).filter(
+            Q(institution_id=student.institution_id) | Q(institution__isnull=True)
+        ).order_by('code')
+        profile_courses = [
+            {
+                'course': course,
+                'enrolments': enrolments_by_course.get(course.pk, []),
+            }
+            for course in institution_courses
+        ]
     support_actions = _student_recommendation_items(student, snapshot)
+    planner_data = (
+        student_planner_data(
+            student,
+            today=timezone.localdate(),
+            now=timezone.now(),
+        )
+        if section == 'planner'
+        else {}
+    )
     return render(request, f"riskapp/student/{section_context[section]['template']}", {
         'student': student,
         'today': timezone.localdate(),
         'section': section,
         'section_page': section_context[section],
-        'enrolments': student.enrolments.select_related('course', 'section').order_by('semester', 'course__code'),
-        'attendance_records': attendance_records,
+        'profile_programme': profile_programme,
+        'profile_department': profile_department,
+        'mentor_avatar_initials': mentor_avatar_initials,
+        'profile_courses': profile_courses,
+        'attendance_history': attendance_history,
+        'attendance_courses': attendance_courses,
+        'attendance_trend': attendance_trend,
         'assessment_records': assessment_records,
         'assignment_records': assignment_records,
-        'planner_assignments': (
-            student.assignments.filter(
-                submitted=False,
-                due_date__gte=timezone.localdate(),
-            ).select_related('course').order_by('due_date', 'course__code')[:50]
-            if section == 'planner' else []
-        ),
-        'planner_follow_ups': (
-            Intervention.objects.filter(
-                student=student,
-                status__in=(Intervention.STATUS_PLANNED, Intervention.STATUS_FOLLOW_UP),
-                follow_up_due_at__gte=timezone.now(),
-                followed_up_at__isnull=True,
-            ).select_related('mentor').order_by('follow_up_due_at')[:50]
-            if section == 'planner' else []
-        ),
+        'planner_data': planner_data,
         'lms_records': lms_records,
         'snapshot': snapshot,
         'risk_history': student.risk_snapshots.select_related('model_version').order_by('-computed_at')[:12],
@@ -1713,49 +1987,49 @@ def _ical_fold_line(line):
 @require_GET
 def student_calendar_export(request):
     student = get_object_or_404(visible_students(request.user), user=request.user)
-    stamp = datetime.now(datetime_timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    now = timezone.now()
+    today = timezone.localdate(now)
+    planner_data = student_planner_data(student, today=today, now=now)
+    stamp = now.astimezone(datetime_timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     lines = [
         'BEGIN:VCALENDAR',
         'VERSION:2.0',
         'PRODID:-//Academic Risk Radar//Student Planner//EN',
         'CALSCALE:GREGORIAN',
         'X-WR-CALNAME:Academic Risk Radar Student Planner',
+        'X-WR-TIMEZONE:Asia/Kolkata',
+        'BEGIN:VTIMEZONE',
+        'TZID:Asia/Kolkata',
+        'X-LIC-LOCATION:Asia/Kolkata',
+        'BEGIN:STANDARD',
+        'DTSTART:19700101T000000',
+        'TZOFFSETFROM:+0530',
+        'TZOFFSETTO:+0530',
+        'TZNAME:IST',
+        'END:STANDARD',
+        'END:VTIMEZONE',
     ]
-    assignments = student.assignments.filter(
-        submitted=False,
-        due_date__gte=timezone.localdate(),
-    ).select_related('course').order_by('due_date', 'course__code')[:50]
-    for assignment in assignments:
-        start = assignment.due_date.strftime('%Y%m%d')
-        end = (assignment.due_date + timedelta(days=1)).strftime('%Y%m%d')
+    for item in planner_data['calendar_items']:
+        if item['kind'] == 'follow_up':
+            local_due_at = timezone.localtime(item['due_at'])
+            start_line = (
+                f'DTSTART;TZID=Asia/Kolkata:'
+                f'{local_due_at.strftime("%Y%m%dT%H%M%S")}'
+            )
+            end_line = 'DURATION:PT30M'
+        else:
+            start = item['date'].strftime('%Y%m%d')
+            end = (item['date'] + timedelta(days=1)).strftime('%Y%m%d')
+            start_line = f'DTSTART;VALUE=DATE:{start}'
+            end_line = f'DTEND;VALUE=DATE:{end}'
         lines.extend((
             'BEGIN:VEVENT',
-            f'UID:assignment-{assignment.pk}@academic-risk-radar',
+            f'UID:planner-{item["kind"]}-{item["id"]}@academic-risk-radar',
             f'DTSTAMP:{stamp}',
-            f'DTSTART;VALUE=DATE:{start}',
-            f'DTEND;VALUE=DATE:{end}',
-            f'SUMMARY:{_ical_escape("Assignment due: " + assignment.assignment_name)}',
-            f'DESCRIPTION:{_ical_escape(assignment.course.code + " - " + assignment.course.name)}',
-            'END:VEVENT',
-        ))
-    follow_ups = Intervention.objects.filter(
-        student=student,
-        status__in=(Intervention.STATUS_PLANNED, Intervention.STATUS_FOLLOW_UP),
-        follow_up_due_at__gte=timezone.now(),
-        followed_up_at__isnull=True,
-    ).select_related('mentor').order_by('follow_up_due_at')[:50]
-    for follow_up in follow_ups:
-        start = follow_up.follow_up_due_at.astimezone(datetime_timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-        description = follow_up.summary
-        if follow_up.mentor_id:
-            description += f' Mentor: {follow_up.mentor.name}'
-        lines.extend((
-            'BEGIN:VEVENT',
-            f'UID:mentor-follow-up-{follow_up.pk}@academic-risk-radar',
-            f'DTSTAMP:{stamp}',
-            f'DTSTART:{start}',
-            f'SUMMARY:{_ical_escape("Mentor check-in")}',
-            f'DESCRIPTION:{_ical_escape(description)}',
+            start_line,
+            end_line,
+            f'SUMMARY:{_ical_escape(item["title"])}',
+            f'DESCRIPTION:{_ical_escape(item["description"])}',
             'END:VEVENT',
         ))
     lines.append('END:VCALENDAR')
@@ -1780,16 +2054,49 @@ def complete_student_action(request, action_key):
         return HttpResponseBadRequest('completed must be true or false.')
     completed = completed_value == 'true'
     if completed:
-        _progress, changed = StudentActionProgress.objects.get_or_create(
+        progress, created = StudentActionProgress.objects.get_or_create(
             student=student,
             action_key=action_key,
+            defaults={
+                'status': StudentActionProgress.STATUS_DONE,
+                'due_date': timezone.localdate() + timedelta(days=7),
+            },
         )
+        changed = created
+        if not created and progress.status != StudentActionProgress.STATUS_DONE:
+            now = timezone.now()
+            if progress.status in {
+                StudentActionProgress.STATUS_TODO,
+                StudentActionProgress.STATUS_SKIPPED,
+            }:
+                if progress.status == StudentActionProgress.STATUS_SKIPPED:
+                    transition_action_status(progress, StudentActionProgress.STATUS_TODO, now=now)
+                transition_action_status(
+                    progress,
+                    StudentActionProgress.STATUS_IN_PROGRESS,
+                    now=now,
+                )
+            transition_action_status(progress, StudentActionProgress.STATUS_DONE, now=now)
+            changed = True
     else:
-        deleted_count, _details = StudentActionProgress.objects.filter(
+        progress = StudentActionProgress.objects.filter(
             student=student,
             action_key=action_key,
-        ).delete()
-        changed = deleted_count > 0
+        ).first()
+        if progress is None:
+            changed = False
+        elif progress.status in {
+            StudentActionProgress.STATUS_DONE,
+            StudentActionProgress.STATUS_SKIPPED,
+        }:
+            transition_action_status(
+                progress,
+                StudentActionProgress.STATUS_TODO,
+                now=timezone.now(),
+            )
+            changed = True
+        else:
+            return HttpResponseBadRequest('Only a completed or skipped action can be reopened.')
     if changed:
         record_audit(
             'student.recommendation.completed' if completed else 'student.recommendation.reopened',
@@ -1810,15 +2117,18 @@ def mentor_section(request, section):
     if mentor is None:
         raise Http404
     students = visible_students(request.user).select_related('mentor', 'institution')
-    data = _mentor_workspace_data(students)
+    data = _mentor_workspace_data(students, request.user.pk)
     interventions = Intervention.objects.filter(
         student__in=students,
     ).select_related('student', 'mentor').order_by('-created_at')[:100]
-    upcoming_follow_ups = Intervention.objects.filter(
+    pending_follow_up_queryset = Intervention.objects.filter(
         student__in=students,
         follow_up_due_at__isnull=False,
+        status__in=(Intervention.STATUS_PLANNED, Intervention.STATUS_FOLLOW_UP),
         followed_up_at__isnull=True,
-    ).select_related('student').order_by('follow_up_due_at')[:50]
+    ).select_related('student').order_by('follow_up_due_at')
+    pending_follow_up_count = pending_follow_up_queryset.count()
+    pending_follow_ups = pending_follow_up_queryset[:50]
     sessions = MentorChatRequest.objects.filter(
         mentor=mentor,
         status__in=MentorChatRequest.OPEN_STATUSES,
@@ -1841,14 +2151,48 @@ def mentor_section(request, section):
         'now': timezone.localtime(),
         'intervention_types': MENTOR_INTERVENTION_TYPES,
         'interventions': interventions,
-        'upcoming_follow_ups': upcoming_follow_ups,
+        'pending_follow_ups': pending_follow_ups,
+        'pending_follow_up_count': pending_follow_up_count,
         'mentor_sessions': sessions,
         'mentor_outcomes': _intervention_outcome_metrics(students),
         'mentor_alert_count': Alert.objects.filter(student__in=students).count(),
         'mentor_open_alert_count': Alert.objects.filter(
             student__in=students,
+            mentor=mentor,
         ).exclude(status=Alert.STATUS_RESOLVED).count(),
     })
+
+
+@role_required('mentor')
+@require_POST
+def mentor_close_session_request(request, request_id):
+    mentor = FacultyMentor.objects.filter(user=request.user).first()
+    if mentor is None:
+        raise Http404
+    chat_request = get_object_or_404(
+        MentorChatRequest.objects.filter(
+            mentor=mentor,
+            student__in=visible_students(request.user),
+            status__in=MentorChatRequest.OPEN_STATUSES,
+        ).select_related('student'),
+        pk=request_id,
+    )
+    try:
+        close_mentor_chat_request(chat_request)
+    except ValidationError as error:
+        messages.error(request, '; '.join(error.messages))
+        return redirect('mentor_sessions')
+    record_audit(
+        'mentor_chat.closed',
+        request.user.username,
+        {'request_id': chat_request.pk, 'student_id': chat_request.student_id},
+        institution_id=chat_request.institution_id,
+    )
+    messages.success(
+        request,
+        'The session request was closed. The student can request another session if needed.',
+    )
+    return redirect('mentor_sessions')
 
 
 @role_required()
@@ -1860,7 +2204,21 @@ def analytics(request):
         return error
     if role == 'student':
         return HttpResponseForbidden('Students can view their individual risk profile, not cohort analytics.')
-    snapshots = _latest_snapshots(students)
+    current_snapshots = _latest_snapshots(students)
+    if filters['from']:
+        current_snapshots = current_snapshots.filter(
+            computed_at__date__gte=parse_date(filters['from'])
+        )
+    if filters['to']:
+        current_snapshots = current_snapshots.filter(
+            computed_at__date__lte=parse_date(filters['to'])
+        )
+    insufficient_data_count = current_snapshots.filter(
+        status=RiskSnapshot.STATUS_INSUFFICIENT_DATA,
+    ).count()
+    snapshots = current_snapshots.filter(
+        status=RiskSnapshot.STATUS_SCORED,
+    )
     allowed_course_ids = instructor_course_ids(request.user) if role == 'instructor' else None
     if filters['band']:
         snapshots = snapshots.filter(band=filters['band'])
@@ -1874,17 +2232,15 @@ def analytics(request):
         item['percentage'] = round(item['count'] * 100.0 / band_total, 1) if band_total else 0
     average_score = snapshots.aggregate(avg_score=Avg('score'))['avg_score'] or 0
     course_snapshots = snapshots
-    semester_snapshots = snapshots
     if allowed_course_ids is not None:
         course_snapshots = snapshots.filter(
             student__enrolments__course_id__in=allowed_course_ids
         )
-        semester_snapshots = course_snapshots
     course_distribution = _risk_distribution(course_snapshots, 'student__enrolments__course__code')
     programme_distribution = _risk_distribution(snapshots, 'student__programme')
     department_distribution = _risk_distribution(snapshots, 'student__department')
-    semester_distribution = _risk_distribution(semester_snapshots, 'student__enrolments__semester')
     trend_snapshots = RiskSnapshot.objects.filter(student__in=students)
+    trend_snapshots = trend_snapshots.filter(status=RiskSnapshot.STATUS_SCORED)
     if filters['band']:
         trend_snapshots = trend_snapshots.filter(band=filters['band'])
     if filters['from']:
@@ -1944,10 +2300,10 @@ def analytics(request):
     return render(request, 'riskapp/analytics.html', {
         'band_breakdown': by_band,
         'average_score': average_score,
+        'insufficient_data_count': insufficient_data_count,
         'course_distribution': course_distribution,
         'programme_distribution': programme_distribution,
         'department_distribution': department_distribution,
-        'semester_distribution': semester_distribution,
         'trend_over_time': trend_over_time,
         'trend_line': trend_line,
         'trend_has_data': bool(trend_line),
@@ -1969,12 +2325,6 @@ def analytics(request):
             .values_list('course__code', flat=True).distinct()
             if role == 'instructor' else
             students.values_list('enrolments__course__code', flat=True).distinct()
-        ),
-        'semesters': list(
-            students.filter(enrolments__course_id__in=allowed_course_ids)
-            .values_list('enrolments__semester', flat=True).distinct()
-            if allowed_course_ids is not None else
-            students.values_list('enrolments__semester', flat=True).distinct()
         ),
     })
 
@@ -2157,6 +2507,33 @@ def data_imports(request):
     if profile is None or profile.institution_id is None:
         return HttpResponseForbidden('An institution assignment is required to manage imports.')
     if request.method == 'POST':
+        if request.POST.get('action') == 'add_course':
+            form = CourseCatalogForm(request.POST)
+            if form.is_valid():
+                course = form.save(commit=False)
+                course.institution_id = profile.institution_id
+                try:
+                    with transaction.atomic():
+                        course.save()
+                except IntegrityError:
+                    if Course.objects.filter(code=course.code).exists():
+                        messages.error(request, 'That course code is already registered. Use a unique course code.')
+                    else:
+                        raise
+                else:
+                    record_audit(
+                        'course.created',
+                        actor=request.user.username,
+                        institution_id=profile.institution_id,
+                        details={'course_id': course.pk, 'code': course.code},
+                    )
+                    messages.success(
+                        request,
+                        'Subject added. You can now upload the file or reprocess matching quarantined rows.',
+                    )
+            else:
+                messages.error(request, f'Could not add subject: {form.errors.as_text()}')
+            return redirect('data_imports')
         uploaded_file = request.FILES.get('file')
         source_type = request.POST.get('source_type', '')
         if not uploaded_file:
@@ -2176,18 +2553,29 @@ def data_imports(request):
             messages.success(request, 'Import queued. Refresh this page to see the batch result.')
         return redirect('data_imports')
     institution_id = profile.institution_id
-    quarantined_rows = list(
-        QuarantinedRecord.objects.select_related('import_log').filter(
-            institution_id=institution_id,
-            status=QuarantinedRecord.STATUS_PENDING,
-        ).order_by('-created_at')[:50]
+    quarantine_queryset = QuarantinedRecord.objects.filter(
+        institution_id=institution_id,
+        status=QuarantinedRecord.STATUS_PENDING,
+    ).only(
+        'pk', 'source_type', 'row_number', 'error_message', 'raw_payload', 'created_at'
+    ).order_by('-created_at')
+    quarantined_rows = Paginator(quarantine_queryset, 10).get_page(
+        request.GET.get('review_page')
     )
     for row in quarantined_rows:
-        row.payload_json = json.dumps(row.raw_payload, indent=2)
+        row.payload_json = json.dumps(row.raw_payload, ensure_ascii=False, indent=2)
+        row.expected_fields = sorted(SOURCE_ADAPTERS[row.source_type].required_columns)
+    logs = Paginator(
+        DataImportLog.objects.filter(institution_id=institution_id).order_by('-uploaded_at'),
+        10,
+    ).get_page(request.GET.get('batch_page'))
     return render(request, 'riskapp/data_imports.html', {
-        'logs': DataImportLog.objects.filter(institution_id=institution_id).order_by('-uploaded_at')[:50],
+        'logs': logs,
         'quarantined': quarantined_rows,
+        'pending_review_count': quarantined_rows.paginator.count,
         'connector_health': connector_health(institution_id),
+        'course_count': Course.objects.filter(institution_id=institution_id).count(),
+        'course_form': CourseCatalogForm(),
     })
 
 
@@ -2275,16 +2663,17 @@ def data_import_example(request, source_type):
             break
         sample_date -= timedelta(days=1)
 
-    date_value = sample_date.isoformat()
+    date_value = sample_date.strftime('%d-%m-%Y')
+    date_label = sample_date.isoformat()
     rows = {
         'attendance': [[enrolment.student.student_id, enrolment.course.code, 8, 10, date_value]],
         'assessment': [[
             enrolment.student.student_id, enrolment.course.code, 75, 100,
-            f'ARR import example {date_value}', date_value,
+            f'ARR import example {date_label}', date_value,
         ]],
         'assignment': [[
             enrolment.student.student_id, enrolment.course.code,
-            f'ARR import example {date_value}', 'true', date_value, date_value,
+            f'ARR import example {date_label}', 'true', date_value, date_value,
         ]],
         'lms': [[enrolment.student.student_id, enrolment.course.code, 2, 5, date_value]],
     }
@@ -2320,6 +2709,10 @@ def student_detail(request, student_id):
     ai_response = None
     ai_form = AiSupportAssistantForm()
     ai_assistant_available = settings.AI_ASSISTANT_ENABLED and snapshot is not None
+    ai_assistant_available = (
+        ai_assistant_available
+        and snapshot.status == RiskSnapshot.STATUS_SCORED
+    )
     if request.method == 'POST':
         if role not in {'student', 'mentor', 'instructor', 'hod', 'dean'}:
             return HttpResponseForbidden('AI support guidance is not available to this account.')
@@ -2405,9 +2798,45 @@ def export_my_student_data(request):
         Student.objects.select_related('institution', 'mentor'),
         user=request.user,
     )
+    export_limit_key = f'privacy-export-count:{request.user.pk}'
+    export_count = cache.get(export_limit_key, 0)
+    if export_count >= 5:
+        return HttpResponse(
+            'You have reached the limit of 5 data exports per hour.',
+            status=429,
+            content_type='text/plain',
+        )
+    if export_count == 0:
+        cache.add(export_limit_key, 0, timeout=3600)
+    cache.incr(export_limit_key)
     profile = UserProfile.objects.filter(user=request.user).values('department').first()
     payload = {
         'exported_at': timezone.now(),
+        'sections': {
+            'included': [
+                'Account and student profile',
+                'Enrolments',
+                'Attendance',
+                'Assessments',
+                'Assignments',
+                'LMS activity',
+                'Risk snapshots',
+                'Alerts',
+                'Interventions',
+                'Student assignment notes',
+                'Student action notes',
+                'Student action progress',
+                'Mentor chat requests',
+                'Privacy request history',
+                'Data review requests',
+                'Assignment extension requests',
+            ],
+            'not_included': [
+                'Other students data',
+                'Mentor-only private staff notes',
+                'Administrator-only erasure and audit records',
+            ],
+        },
         'account': {
             'username': request.user.username,
             'email': request.user.email,
@@ -2448,14 +2877,53 @@ def export_my_student_data(request):
             'message', 'status', 'created_at', 'acknowledged_at', 'resolved_at'
         )),
         'interventions': list(student.interventions.values(
-            'summary', 'action_type', 'outcome', 'created_at', 'follow_up_due_at', 'followed_up_at'
+            'summary', 'action_type', 'identified_issue', 'action_agreed', 'outcome',
+            'intervention_date', 'status', 'created_at', 'follow_up_due_at', 'followed_up_at'
+        )),
+        'assignment_notes': list(StudentAssignmentNote.objects.filter(
+            user=request.user,
+            assignment__student=student,
+        ).values(
+            'assignment__course__code', 'assignment__assignment_name', 'text', 'updated_at'
+        )),
+        'action_notes': list(ActionNote.objects.filter(
+            user=request.user,
+            action__student=student,
+        ).values(
+            'action__action_key', 'action__status', 'text', 'updated_at'
+        )),
+        'action_progress': list(student.action_progress.values(
+            'action_key', 'status', 'due_date', 'created_at', 'updated_at', 'completed_at'
+        )),
+        'mentor_chat_requests': list(student.mentor_chat_requests.filter(
+            institution=student.institution,
+        ).values(
+            'message', 'reason', 'preferred_time', 'status', 'created_at', 'resolved_at', 'last_reminded_at'
+        )),
+        'privacy_requests': list(PrivacyRequest.objects.filter(
+            subject_reference=f'user:{request.user.pk}',
+        ).values(
+            'status', 'created_at', 'resolved_at', 'review_note'
+        )),
+        'data_review_requests': list(DataReviewRequest.objects.filter(
+            user=request.user,
+        ).values(
+            'factor', 'message', 'status', 'created_at'
+        )),
+        'extension_requests': list(ExtensionRequest.objects.filter(
+            student=student,
+        ).values(
+            'assignment__course__code', 'assignment__assignment_name', 'status', 'created_at'
         )),
     }
     response = HttpResponse(
         json.dumps(payload, cls=DjangoJSONEncoder, indent=2),
         content_type='application/json; charset=utf-8',
     )
-    response['Content-Disposition'] = 'attachment; filename="academic-risk-radar-data.json"'
+    export_date = timezone.localdate()
+    response['Content-Disposition'] = (
+        f'attachment; filename="my-data-{export_date.isoformat()}.json"'
+    )
     record_audit('privacy.student_data_exported', actor=request.user.username)
     return response
 
@@ -2541,10 +3009,32 @@ def privacy_requests(request):
         open_request = requests.filter(
             status__in=[PrivacyRequest.STATUS_REQUESTED, PrivacyRequest.STATUS_IN_REVIEW]
         ).exists()
+        open_request_obj = requests.filter(
+            status__in=[PrivacyRequest.STATUS_REQUESTED, PrivacyRequest.STATUS_IN_REVIEW]
+        ).first()
+        for item in requests:
+            if item.status in {
+                PrivacyRequest.STATUS_REQUESTED,
+                PrivacyRequest.STATUS_IN_REVIEW,
+            }:
+                item.status_label = 'Pending review'
+            elif item.status == PrivacyRequest.STATUS_FULFILLED:
+                item.status_label = 'Approved'
+            elif item.status == PrivacyRequest.STATUS_DECLINED:
+                item.status_label = 'Declined'
+            elif item.status == PrivacyRequest.STATUS_WITHDRAWN:
+                item.status_label = 'Withdrawn'
+            item.requested_at_display = timezone.localtime(item.created_at).strftime('%Y-%m-%d %H:%M')
+            item.decided_at_display = (
+                timezone.localtime(item.resolved_at).strftime('%Y-%m-%d %H:%M')
+                if item.resolved_at else '—'
+            )
         return render(request, 'riskapp/privacy_requests.html', {
             'user_role': role,
+            'page_title': 'My data & privacy',
             'privacy_requests': requests,
             'open_request': open_request,
+            'open_request_obj': open_request_obj,
         })
     if role == 'admin':
         if profile is None or profile.institution_id is None:
@@ -2558,6 +3048,40 @@ def privacy_requests(request):
             'is_admin': True,
         })
     return HttpResponseForbidden('You do not have permission to view privacy requests.')
+
+
+@role_required()
+@require_POST
+@transaction.atomic
+def withdraw_privacy_request(request, request_id):
+    if get_user_role(request) != 'student':
+        return HttpResponseForbidden('Only student accounts can withdraw erasure requests.')
+    student = Student.objects.filter(user=request.user).first()
+    if student is None:
+        return HttpResponseForbidden('A linked student profile is required.')
+    privacy_request = get_object_or_404(
+        PrivacyRequest.objects.select_for_update(),
+        pk=request_id,
+        requester=request.user,
+        subject_reference=f'user:{request.user.pk}',
+    )
+    if privacy_request.status == PrivacyRequest.STATUS_IN_REVIEW:
+        messages.error(request, 'An administrator has started review. Contact support to change this request.')
+        return redirect('privacy_requests')
+    if privacy_request.status != PrivacyRequest.STATUS_REQUESTED:
+        messages.error(request, 'This request can no longer be withdrawn.')
+        return redirect('privacy_requests')
+    privacy_request.status = PrivacyRequest.STATUS_WITHDRAWN
+    privacy_request.resolved_at = timezone.now()
+    privacy_request.save(update_fields=['status', 'resolved_at'])
+    record_audit(
+        'privacy.student_erasure_withdrawn',
+        actor=request.user.username,
+        institution_id=student.institution_id,
+        details={'privacy_request_id': privacy_request.pk},
+    )
+    messages.success(request, 'Your erasure request was withdrawn.')
+    return redirect('privacy_requests')
 
 
 @role_required()
@@ -2587,6 +3111,16 @@ def review_privacy_request(request, request_id):
         if request.POST.get('confirm_erasure') != 'yes':
             messages.error(request, 'Explicit confirmation is required before permanent erasure.')
             return redirect('privacy_requests')
+        requester = privacy_request.requester
+        subject_student = (
+            Student.objects.filter(user=requester, institution_id=profile.institution_id).first()
+            if requester is not None else None
+        )
+        confirm_subject = request.POST.get('confirm_subject', '').strip()
+        if subject_student is None or confirm_subject != subject_student.student_id:
+            return HttpResponseBadRequest(
+                'The typed registration number does not match the student subject.'
+            )
         try:
             fulfill_student_erasure(privacy_request.pk, request.user)
         except ValidationError as exc:
@@ -2656,12 +3190,18 @@ def record_intervention(request, student_id):
     if status == Intervention.STATUS_FOLLOW_UP and follow_up_due_at is None:
         messages.error(request, 'Add a follow-up date before scheduling the intervention.')
         return redirect('student_detail', student_id=student.pk)
+    outcome = (request.POST.get('outcome') or '').strip()
+    if status == Intervention.STATUS_COMPLETED and not outcome:
+        messages.error(request, 'Record a follow-up outcome before completing the intervention.')
+        return redirect('student_detail', student_id=student.pk)
     action_type = request.POST.get('action_type', 'mentoring').strip()[:50] or 'mentoring'
-    if action_type not in {value for value, _label in MENTOR_INTERVENTION_TYPES} | {'meeting'}:
+    if action_type not in MENTOR_INTERVENTION_TYPE_VALUES:
         messages.error(request, 'Select a valid intervention type.')
         return redirect('student_detail', student_id=student.pk)
     identified_issue = request.POST.get('identified_issue', '').strip()
-    action_agreed = (request.POST.get('action_agreed') or request.POST.get('outcome') or '').strip()
+    action_agreed = (request.POST.get('action_agreed') or '').strip()
+    if status != Intervention.STATUS_COMPLETED and not action_agreed:
+        action_agreed = outcome
     with transaction.atomic():
         intervention = Intervention.objects.create(
             student=student,
@@ -2671,7 +3211,7 @@ def record_intervention(request, student_id):
             intervention_date=intervention_date,
             identified_issue=identified_issue,
             action_agreed=action_agreed,
-            outcome=action_agreed,
+            outcome=outcome if status == Intervention.STATUS_COMPLETED else '',
             status=status,
             followed_up_at=timezone.now() if status == Intervention.STATUS_COMPLETED else None,
             follow_up_due_at=follow_up_due_at,
@@ -2724,17 +3264,22 @@ def record_follow_up(request, student_id, intervention_id):
     if not can_manage_student(request.user, student):
         return HttpResponseForbidden('Only the assigned mentor can record follow-up.')
     intervention = get_object_or_404(Intervention, pk=intervention_id, student=student)
+    if (
+        intervention.status == Intervention.STATUS_COMPLETED
+        or intervention.followed_up_at is not None
+    ):
+        messages.error(request, 'A follow-up outcome has already been recorded for this intervention.')
+        return redirect('student_detail', student_id=student.pk)
     outcome = (request.POST.get('outcome') or '').strip()
     if not outcome:
         messages.error(request, 'Follow-up outcome is required.')
         return redirect('student_detail', student_id=student.pk)
     previous_outcome = intervention.outcome
     intervention.outcome = outcome
-    intervention.action_agreed = outcome
     intervention.followed_up_at = timezone.now()
     intervention.status = Intervention.STATUS_COMPLETED
     with transaction.atomic():
-        intervention.save(update_fields=['outcome', 'action_agreed', 'followed_up_at', 'status'])
+        intervention.save(update_fields=['outcome', 'followed_up_at', 'status'])
         record_audit('intervention.followed_up', request.user.username, {
             'student_id': student.pk,
             'intervention_id': intervention.pk,
@@ -2763,6 +3308,12 @@ def mentor_inbox(request):
     sla = request.GET.get('sla', 'all')
     false_positive = request.GET.get('false_positive', 'all')
     search = request.GET.get('q', '').strip()
+    try:
+        page_size = int(request.GET.get('page_size', '25'))
+    except ValueError:
+        return HttpResponseBadRequest('Invalid alert page size.')
+    if page_size not in {10, 25, 50, 100}:
+        return HttpResponseBadRequest('Invalid alert page size.')
     valid_statuses = {
         Alert.STATUS_PENDING,
         Alert.STATUS_ACKNOWLEDGED,
@@ -2804,17 +3355,32 @@ def mentor_inbox(request):
         alerts = alerts.filter(
             Q(student__name__icontains=search) | Q(student__student_id__icontains=search)
         )
-    page_obj = Paginator(alerts, 25).get_page(request.GET.get('page'))
+    page_obj = Paginator(alerts, page_size).get_page(request.GET.get('page'))
+    selectable_alert_count = sum(
+        alert.status != Alert.STATUS_RESOLVED for alert in page_obj.object_list
+    )
+    filter_query = urlencode({
+        'q': search,
+        'status': status,
+        'band': band,
+        'sla': sla,
+        'false_positive': false_positive,
+        'page_size': page_size,
+    })
     return render(request, 'riskapp/mentor_inbox.html', {
         'alerts': page_obj,
         'page_obj': page_obj,
+        'selectable_alert_count': selectable_alert_count,
         'now': now,
+        'page_sizes': (10, 25, 50, 100),
+        'filter_query': filter_query,
         'filters': {
             'status': status,
             'band': band,
             'sla': sla,
             'false_positive': false_positive,
             'q': search,
+            'page_size': page_size,
         },
     })
 
@@ -2822,6 +3388,21 @@ def mentor_inbox(request):
 def _render_mentor_alert_drawer(request, alert):
     student = alert.student
     snapshot = alert.risk_snapshot
+    alert_history = list(AuditEntry.objects.filter(
+        institution_id=student.institution_id,
+        details__alert_id=alert.pk,
+        action__in={
+            'alert.acknowledged',
+            'alert.resolved',
+            'alert.flagged_false_positive',
+            'alert.escalated',
+            'alert.bulk_acknowledged',
+            'alert.bulk_resolved',
+            'alert.bulk_acknowledgement_undone',
+            'inbox.flag_escalated_to_hod',
+        },
+    ).order_by('-created_at')[:30])
+    alert_history.reverse()
     return render(request, 'riskapp/partials/mentor_alert_drawer_content.html', {
         'alert': alert,
         'student': student,
@@ -2833,6 +3414,7 @@ def _render_mentor_alert_drawer(request, alert):
         'interventions': student.interventions.select_related('mentor').order_by(
             '-created_at'
         )[:8],
+        'alert_history': alert_history,
     })
 
 
@@ -2876,6 +3458,20 @@ def acknowledge_alerts(request):
             acknowledged_at=now,
         )
         if updated:
+            for alert_id, previous_status in acknowledged_rows:
+                record_audit(
+                    'alert.bulk_acknowledged',
+                    request.user.username,
+                    {
+                        'alert_id': alert_id,
+                        'before': {'status': previous_status},
+                        'after': {
+                            'status': Alert.STATUS_ACKNOWLEDGED,
+                            'acknowledged_at': now.isoformat(),
+                        },
+                    },
+                    institution_id=request.user.profile.institution_id,
+                )
             request.session['bulk_ack_undo'] = {
                 'acknowledged_at': now.isoformat(),
                 'alerts': acknowledged_rows,
@@ -2955,6 +3551,17 @@ def undo_bulk_acknowledgements(request):
         )
         updated = alerts.update(status=restore_status, acknowledged_at=None)
         if updated:
+            for alert_id, previous_status in matched_states:
+                record_audit(
+                    'alert.bulk_acknowledgement_undone',
+                    request.user.username,
+                    {
+                        'alert_id': alert_id,
+                        'before': {'status': Alert.STATUS_ACKNOWLEDGED},
+                        'after': {'status': previous_status},
+                    },
+                    institution_id=request.user.profile.institution_id,
+                )
             record_audit(
                 'alerts.bulk_acknowledgement_undone',
                 request.user.username,
@@ -2986,7 +3593,7 @@ def resolve_alerts(request):
     if len(alert_ids) > 200:
         messages.error(request, 'Select no more than 200 alerts at a time.')
         return redirect('mentor_inbox')
-    alerts = Alert.objects.filter(
+    alerts = Alert.objects.select_for_update().filter(
         pk__in=alert_ids,
         mentor__user=request.user,
         student__in=visible_students(request.user),
@@ -2996,11 +3603,25 @@ def resolve_alerts(request):
             Alert.STATUS_ESCALATED,
         ],
     )
-    resolved_rows = list(alerts.values_list('pk', 'status'))
     now = timezone.now()
     with transaction.atomic():
+        resolved_rows = list(alerts.values_list('pk', 'status'))
         updated = alerts.update(status=Alert.STATUS_RESOLVED, resolved_at=now)
         if updated:
+            for alert_id, previous_status in resolved_rows:
+                record_audit(
+                    'alert.bulk_resolved',
+                    request.user.username,
+                    {
+                        'alert_id': alert_id,
+                        'before': {'status': previous_status},
+                        'after': {
+                            'status': Alert.STATUS_RESOLVED,
+                            'resolved_at': now.isoformat(),
+                        },
+                    },
+                    institution_id=request.user.profile.institution_id,
+                )
             record_audit(
                 'alerts.bulk_resolved',
                 request.user.username,
@@ -3021,10 +3642,16 @@ def resolve_alerts(request):
 @role_required()
 @require_POST
 def acknowledge_alert(request, alert_id):
-    alert = get_object_or_404(Alert.objects.select_related('mentor'), pk=alert_id)
-    if get_user_role(request) != 'mentor' or alert.mentor.user_id != request.user.id or not can_manage_student(
-        request.user, alert.student
-    ):
+    if get_user_role(request) != 'mentor':
+        return HttpResponseForbidden('Only mentors can acknowledge alerts.')
+    alert = get_object_or_404(
+        Alert.objects.select_related('mentor').filter(
+            mentor__user=request.user,
+            student__in=visible_students(request.user),
+        ),
+        pk=alert_id,
+    )
+    if not can_manage_student(request.user, alert.student):
         return HttpResponseForbidden('Only the assigned mentor can acknowledge this alert.')
     if alert.status in {Alert.STATUS_PENDING, Alert.STATUS_ESCALATED}:
         old_status = alert.status
@@ -3042,16 +3669,25 @@ def acknowledge_alert(request, alert_id):
                 },
                 institution_id=alert.student.institution_id,
             )
+        messages.success(request, 'The alert has been acknowledged.')
+    else:
+        messages.info(request, 'This alert can no longer be acknowledged.')
     return redirect('mentor_inbox')
 
 
 @role_required()
 @require_POST
 def api_acknowledge_alert(request, alert_id):
-    alert = get_object_or_404(Alert.objects.select_related('mentor', 'student'), pk=alert_id)
-    if get_user_role(request) != 'mentor' or alert.mentor.user_id != request.user.id or not can_manage_student(
-        request.user, alert.student
-    ):
+    if get_user_role(request) != 'mentor':
+        return HttpResponseForbidden('Only mentors can acknowledge alerts.')
+    alert = get_object_or_404(
+        Alert.objects.select_related('mentor', 'student').filter(
+            mentor__user=request.user,
+            student__in=visible_students(request.user),
+        ),
+        pk=alert_id,
+    )
+    if not can_manage_student(request.user, alert.student):
         return HttpResponseForbidden('Only the assigned mentor can acknowledge this alert.')
     if alert.status in {Alert.STATUS_PENDING, Alert.STATUS_ESCALATED}:
         old_status = alert.status
@@ -3070,16 +3706,24 @@ def api_acknowledge_alert(request, alert_id):
                 },
                 institution_id=alert.student.institution_id,
             )
+    else:
+        return JsonResponse({'error': 'This alert can no longer be acknowledged.'}, status=409)
     return JsonResponse({'id': alert.pk, 'status': alert.status})
 
 
 @role_required()
 @require_POST
 def resolve_alert(request, alert_id):
-    alert = get_object_or_404(Alert.objects.select_related('mentor'), pk=alert_id)
-    if get_user_role(request) != 'mentor' or alert.mentor.user_id != request.user.id or not can_manage_student(
-        request.user, alert.student
-    ):
+    if get_user_role(request) != 'mentor':
+        return HttpResponseForbidden('Only mentors can resolve alerts.')
+    alert = get_object_or_404(
+        Alert.objects.select_related('mentor').filter(
+            mentor__user=request.user,
+            student__in=visible_students(request.user),
+        ),
+        pk=alert_id,
+    )
+    if not can_manage_student(request.user, alert.student):
         return HttpResponseForbidden('Only the assigned mentor can resolve this alert.')
     if alert.status in {Alert.STATUS_PENDING, Alert.STATUS_ACKNOWLEDGED, Alert.STATUS_ESCALATED}:
         old_status = alert.status
@@ -3097,18 +3741,27 @@ def resolve_alert(request, alert_id):
                 },
                 institution_id=alert.student.institution_id,
             )
+        messages.success(request, 'The alert has been resolved.')
+    else:
+        messages.info(request, 'This alert is already resolved.')
     return redirect('mentor_inbox')
 
 
 @role_required()
 @require_POST
 def flag_false_positive(request, alert_id):
-    alert = get_object_or_404(Alert.objects.select_related('mentor', 'student'), pk=alert_id)
-    if get_user_role(request) != 'mentor' or alert.mentor.user_id != request.user.id or not can_manage_student(
-        request.user, alert.student
-    ):
+    if get_user_role(request) != 'mentor':
+        return HttpResponseForbidden('Only mentors can flag alerts for review.')
+    alert = get_object_or_404(
+        Alert.objects.select_related('mentor', 'student').filter(
+            mentor__user=request.user,
+            student__in=visible_students(request.user),
+        ),
+        pk=alert_id,
+    )
+    if not can_manage_student(request.user, alert.student):
         return HttpResponseForbidden('Only the assigned mentor can flag this alert for review.')
-    if alert.false_positive_flagged_at is None:
+    if alert.false_positive_flagged_at is None and alert.status != Alert.STATUS_RESOLVED:
         now = timezone.now()
         old_status = alert.status
         alert.false_positive_flagged_at = now
@@ -3124,6 +3777,9 @@ def flag_false_positive(request, alert_id):
                 'before': {'status': old_status, 'flagged': False},
                 'after': {'status': alert.status, 'flagged': True},
             }, institution_id=alert.student.institution_id)
+        messages.success(request, 'The alert was flagged for false-positive review and resolved.')
+    else:
+        messages.info(request, 'This alert is already closed or flagged for review.')
     return redirect('mentor_inbox')
 
 
@@ -3158,6 +3814,19 @@ def api_student_risk(request, student_id):
     snapshot = _current_student_snapshot(student)
     if snapshot is None:
         return JsonResponse({'error': 'No source records are available for a risk assessment.'}, status=409)
+    if snapshot.status == RiskSnapshot.STATUS_INSUFFICIENT_DATA:
+        return JsonResponse({
+            'student_id': student.id,
+            'student_name': student.name,
+            'status': 'insufficient_data',
+            'band': None,
+            'score': None,
+            'factors': snapshot.contributing_factors,
+            'recommended_actions': [],
+            'model_version': snapshot.model_version.version_name,
+            'computed_at': snapshot.computed_at.isoformat(),
+            'message': 'Insufficient data for a current risk score.',
+        }, status=200)
     return JsonResponse({
         'student_id': student.id,
         'student_name': student.name,
@@ -3176,6 +3845,8 @@ def api_alerts(request):
     alerts = Alert.objects.filter(student__in=visible_students(request.user)).select_related(
         'student', 'mentor'
     ).order_by('-created_at')
+    if get_user_role(request) == 'mentor':
+        alerts = alerts.filter(mentor__user=request.user)
     paginated, metadata, error = _paginate(request, alerts)
     if error:
         return error
@@ -3217,6 +3888,8 @@ def api_interventions(request):
         action_type = payload.get('action_type', 'mentoring')
         if not isinstance(action_type, str) or len(action_type) > 50:
             return JsonResponse({'error': 'action_type must be a string of 50 characters or fewer.'}, status=400)
+        if action_type not in MENTOR_INTERVENTION_TYPE_VALUES:
+            return JsonResponse({'error': 'action_type must be a supported intervention type.'}, status=400)
         outcome = payload.get('outcome', '')
         if not isinstance(outcome, str) or len(outcome) > 100:
             return JsonResponse({'error': 'outcome must be a string of 100 characters or fewer.'}, status=400)
@@ -3270,15 +3943,20 @@ def api_analytics(request):
         return HttpResponseForbidden('Cohort risk analytics are not available to this account.')
     students = institution_students(request.user) if role == 'admin' else visible_students(request.user)
     snapshots = _latest_snapshots(students).order_by('student_id')
+    scored_snapshots = snapshots.filter(status=RiskSnapshot.STATUS_SCORED)
     paginated, metadata, error = _paginate(request, snapshots, page_size=50)
     if error:
         return error
-    breakdown = list(snapshots.values('band').annotate(count=Count('id')).order_by('band'))
+    breakdown = list(scored_snapshots.values('band').annotate(count=Count('id')).order_by('band'))
     return JsonResponse({
         'risk_distribution': breakdown,
+        'insufficient_data_students': snapshots.filter(
+            status=RiskSnapshot.STATUS_INSUFFICIENT_DATA,
+        ).count(),
         'students': ([{
             'student_id': snapshot.student_id,
             'name': snapshot.student.name,
+            'status': snapshot.status,
             'band': snapshot.band,
             'score': snapshot.score,
         } for snapshot in paginated] if role not in {'dean', 'admin'} else []),
@@ -3308,14 +3986,9 @@ def api_analytics_trends(request):
         computed_at__date__gte=start_date,
         computed_at__date__lte=end_date,
     )
-    latest_snapshot_ids = snapshots.order_by().annotate(
-        day=TruncDate('computed_at'),
-    ).values('student_id', 'day').annotate(
-        latest_id=Max('pk'),
-    ).values('latest_id')
-    trend_rows = RiskSnapshot.objects.filter(pk__in=latest_snapshot_ids).annotate(
-        day=TruncDate('computed_at'),
-    ).values('day', 'band').annotate(
+    trend_rows = snapshots.latest_per_student_per_day().values(
+        'day', 'status', 'band'
+    ).annotate(
         student_count=Count('student_id', distinct=True),
     ).order_by('day', 'band')
     paginated, metadata, error = _paginate(request, trend_rows, page_size=50)
@@ -3324,6 +3997,7 @@ def api_analytics_trends(request):
     return JsonResponse({
         'trend': [{
             'date': row['day'].isoformat(),
+            'status': row['status'],
             'band': row['band'],
             'student_count': row['student_count'],
         } for row in paginated],
@@ -3343,6 +4017,7 @@ def analytics_export(request):
     if role == 'student':
         return HttpResponseForbidden('Students cannot export cohort analytics.')
     snapshots = _latest_snapshots(students).select_related('student')
+    snapshots = snapshots.filter(status=RiskSnapshot.STATUS_SCORED)
     if filters['band']:
         snapshots = snapshots.filter(band=filters['band'])
     if filters['from']:
@@ -3456,7 +4131,7 @@ def notification_preferences(request):
     preference, _ = NotificationPreference.objects.get_or_create(user=request.user)
     if request.method == 'POST':
         frequency = request.POST.get('digest_frequency', 'immediate')
-        if frequency not in dict(NotificationPreference.FREQUENCY_CHOICES):
+        if frequency not in dict(NotificationPreference.FREQUENCIES):
             messages.error(request, 'Choose a supported email notification frequency.')
         else:
             old_email_enabled = preference.email_enabled
@@ -3507,6 +4182,33 @@ def notification_dropdown(request):
 
 
 @role_required()
+@require_GET
+def notification_updates(request):
+    from .inbox import _legacy_scope_queryset
+
+    try:
+        after_id = int(request.GET.get('after', '0'))
+    except (TypeError, ValueError):
+        return JsonResponse({'error': 'after must be a non-negative integer.'}, status=400)
+    if after_id < 0:
+        return JsonResponse({'error': 'after must be a non-negative integer.'}, status=400)
+
+    scoped_notifications = _legacy_scope_queryset(request.user, get_user_role(request))
+    new_notifications = list(
+        scoped_notifications.filter(pk__gt=after_id)
+        .order_by('pk')
+        .values('pk', 'title', 'message')[:5]
+    )
+    latest_id = new_notifications[-1]['pk'] if new_notifications else after_id
+    return JsonResponse({
+        'notifications': new_notifications,
+        'latest_id': latest_id,
+        'unread_count': scoped_notifications.filter(read_at__isnull=True).count(),
+        'inbox_url': reverse('notification_inbox'),
+    })
+
+
+@role_required()
 @require_POST
 def mark_notification_read(request, notification_id):
     from .inbox import _legacy_scope_queryset
@@ -3517,6 +4219,12 @@ def mark_notification_read(request, notification_id):
     if notification.read_at is None:
         notification.read_at = timezone.now()
         notification.save(update_fields=['read_at'])
+        if notification.inbox_message_id:
+            Message.objects.filter(
+                pk=notification.inbox_message_id,
+                recipient=request.user,
+                read_at__isnull=True,
+            ).update(read_at=notification.read_at)
     if request.headers.get('HX-Request') == 'true':
         scoped_notifications = _legacy_scope_queryset(request.user)
         notifications = scoped_notifications.select_related(
@@ -3532,13 +4240,115 @@ def mark_notification_read(request, notification_id):
         return response
     if notification.kind == 'mentor_chat_request':
         return redirect(f"{reverse('inbox')}?category=help_requests")
-    if notification.kind == 'attendance_follow_up' and notification.inbox_message_id:
+    if notification.kind in {'attendance_follow_up', 'staff_update'} and notification.inbox_message_id:
         return redirect('inbox_detail', message_id=notification.inbox_message_id)
     if notification.kind == 'mentor_message' and notification.inbox_message_id:
         return redirect('inbox_detail', message_id=notification.inbox_message_id)
     if notification.alert_id:
         return redirect('mentor_inbox')
     return redirect('notification_inbox')
+
+
+@role_required()
+@require_http_methods(['GET', 'POST'])
+def admin_enrolments(request, enrolment_id=None):
+    if get_user_role(request) != 'admin':
+        return HttpResponseForbidden('Only system administrators can manage enrolments.')
+    institution_id = request.user.profile.institution_id
+    if institution_id is None:
+        return HttpResponseForbidden('Assign this administrator to an institution first.')
+
+    tenant_enrolments = Enrolment.objects.filter(
+        student__institution_id=institution_id,
+        course__institution_id=institution_id,
+    ).filter(
+        Q(institution_id=institution_id) | Q(institution__isnull=True)
+    ).filter(
+        Q(section__isnull=True)
+        | Q(section__institution_id=institution_id)
+        | Q(section__institution__isnull=True)
+    )
+    enrolment = None
+    if enrolment_id is not None:
+        enrolment = get_object_or_404(
+            tenant_enrolments.select_related('student', 'course', 'section'),
+            pk=enrolment_id,
+        )
+
+    if request.method == 'POST':
+        form = EnrolmentProvisioningForm(
+            request.POST,
+            institution_id=institution_id,
+            instance=enrolment,
+        )
+        if form.is_valid():
+            creating = enrolment is None
+            before_state = None if creating else {
+                'student_record_id': enrolment.student_id,
+                'course_id': enrolment.course_id,
+                'section_id': enrolment.section_id,
+                'semester': enrolment.semester,
+            }
+            student = form.cleaned_data['student']
+            course = form.cleaned_data['course']
+            section = form.cleaned_data['section']
+            try:
+                with transaction.atomic():
+                    saved_enrolment = form.save()
+                    record_audit(
+                        'enrolment.created' if creating else 'enrolment.updated',
+                        actor=request.user.username,
+                        details={
+                            'enrolment_id': saved_enrolment.pk,
+                            'before': before_state,
+                            'after': {
+                                'student_record_id': saved_enrolment.student_id,
+                                'course_id': saved_enrolment.course_id,
+                                'section_id': saved_enrolment.section_id,
+                                'semester': saved_enrolment.semester,
+                            },
+                        },
+                        institution_id=institution_id,
+                    )
+            except IntegrityError:
+                conflicting_enrolments = Enrolment.objects.filter(
+                    student=student,
+                    course=course,
+                    semester=section.semester,
+                )
+                if enrolment is not None:
+                    conflicting_enrolments = conflicting_enrolments.exclude(pk=enrolment.pk)
+                if not conflicting_enrolments.exists():
+                    raise
+                form.add_error(
+                    None,
+                    'A matching enrolment was saved by another administrator. Refresh and review the list.',
+                )
+            else:
+                action = 'updated' if not creating else 'created'
+                messages.success(
+                    request,
+                    f'Enrolment {action} for {student.student_id} in {course.code} '
+                    f'({section.semester}).',
+                )
+                return redirect('admin_enrolments')
+    else:
+        form = EnrolmentProvisioningForm(
+            institution_id=institution_id,
+            instance=enrolment,
+        )
+
+    enrolment_page = Paginator(
+        tenant_enrolments.select_related(
+            'student', 'course', 'section',
+        ).order_by('student__student_id', 'course__code', 'semester', 'section__name'),
+        25,
+    ).get_page(request.GET.get('page'))
+    return render(request, 'riskapp/admin_enrolments.html', {
+        'form': form,
+        'enrolment_page': enrolment_page,
+        'editing_enrolment': enrolment,
+    })
 
 
 @role_required()
@@ -3564,6 +4374,63 @@ def admin_users(request):
     mentor_assignment_form = StudentMentorAssignmentForm(institution_id=institution_id)
     if request.method == 'POST':
         action = request.POST.get('action')
+        if action == 'link_student_account':
+            student_id = request.POST.get('student_id', '').strip()
+            student = Student.objects.filter(
+                institution_id=institution_id,
+                pk=student_id,
+            ).first()
+            if student is None:
+                messages.error(request, 'Choose a student in your institution.')
+                return redirect('admin_users')
+            link_form = StudentAccountLinkForm(
+                request.POST,
+                institution_id=institution_id,
+                student=student,
+            )
+            if link_form.is_valid():
+                with transaction.atomic():
+                    student = Student.objects.select_for_update().get(
+                        institution_id=institution_id,
+                        pk=student.pk,
+                    )
+                    account = User.objects.select_for_update().filter(
+                        pk=link_form.cleaned_data['account'].pk,
+                        profile__role='student',
+                        profile__institution_id=institution_id,
+                    ).first()
+                    if account is None or Student.objects.filter(
+                        user=account
+                    ).exclude(pk=student.pk).exists():
+                        messages.error(
+                            request,
+                            'That login is no longer available. Refresh and choose an unlinked student account.',
+                        )
+                        return redirect('admin_users')
+                    previous_user_id = student.user_id
+                    student.user = account
+                    student.save(update_fields=['user'])
+                    record_audit(
+                        'student.account_linked',
+                        request.user.username,
+                        {
+                            'student_id': student.pk,
+                            'student_reference': student.student_id,
+                            'previous_user_id': previous_user_id,
+                            'new_user_id': account.pk,
+                        },
+                        institution_id=institution_id,
+                    )
+                messages.success(
+                    request,
+                    f'Student login updated for {student.name} ({student.student_id}).',
+                )
+            else:
+                messages.error(
+                    request,
+                    'Choose an available student login. Accounts already linked to another student cannot be reused.',
+                )
+            return redirect('admin_users')
         if action == 'auto_assign_mentors':
             with transaction.atomic():
                 assignments = auto_assign_unassigned_mentors(institution_id)
@@ -3651,7 +4518,34 @@ def admin_users(request):
                         institution_id=institution_id,
                     )
                     student = form.cleaned_data['student']
-                    if student:
+                    if (
+                        profile.role == 'student'
+                        and form.cleaned_data.get('student_profile_action') == 'create'
+                    ):
+                        student = Student.objects.create(
+                            student_id=form.cleaned_data['student_id'],
+                            name=form.cleaned_data['student_name'],
+                            email=user.email,
+                            institution_id=institution_id,
+                            programme=form.cleaned_data['programme'],
+                            department=profile.department,
+                            year=form.cleaned_data['year'],
+                            mentor=form.cleaned_data['primary_mentor'],
+                            user=user,
+                        )
+                        if student.mentor_id:
+                            MentorAssignment.objects.create(
+                                student=student,
+                                mentor=student.mentor,
+                                institution_id=institution_id,
+                            )
+                            Notification.objects.create(
+                                user=student.mentor.user,
+                                kind='assignment',
+                                title='New mentee assigned',
+                                message=f'{student.name} has been assigned to you as a mentee.',
+                            )
+                    elif student:
                         student.user = user
                         student.save(update_fields=['user'])
                     if profile.role == 'mentor':
@@ -3669,7 +4563,9 @@ def admin_users(request):
                             'target_user_id': user.pk,
                             'role': profile.role,
                             'active': user.is_active,
+                            'student_profile_id': student.pk if student else None,
                             'auto_assigned_student_ids': [],
+                            'primary_mentor_id': student.mentor_id if student else None,
                         },
                         institution_id=institution_id,
                     )
@@ -3680,14 +4576,32 @@ def admin_users(request):
     profiles = UserProfile.objects.filter(
         institution_id=institution_id
     ).select_related('user').order_by('user__username')
+    role_counts = {
+        row['role']: row['count']
+        for row in profiles.order_by().values('role').annotate(count=Count('pk'))
+    }
+    role_summary = [
+        {'key': role, 'label': label, 'count': role_counts.get(role, 0)}
+        for role, label in UserProfile.ROLE_CHOICES
+    ]
     students = Student.objects.filter(
         institution_id=institution_id
     ).select_related('mentor').order_by('name')
+    student_page = Paginator(students, 15).get_page(request.GET.get('student_page'))
+    for student in student_page:
+        student.account_link_form = StudentAccountLinkForm(
+            institution_id=institution_id,
+            student=student,
+        )
     return render(request, 'riskapp/admin_users.html', {
         'form': form,
         'mentor_assignment_form': mentor_assignment_form,
         'profiles': profiles,
+        'role_summary': role_summary,
+        'account_count': profiles.count(),
+        'active_account_count': profiles.filter(user__is_active=True).count(),
         'students': students,
+        'student_page': student_page,
     })
 
 
@@ -3742,7 +4656,6 @@ def admin_user_edit(request, user_id):
                             'department': profile.department,
                         },
                     )
-                assignments = auto_assign_unassigned_mentors(institution_id)
                 record_audit(
                     'user.account_updated',
                     request.user.username,
@@ -3753,9 +4666,7 @@ def admin_user_edit(request, user_id):
                             'role': profile.role,
                             'department': profile.department,
                             'active': user.is_active,
-                            'auto_assigned_student_ids': [
-                                student_id for student_id, _mentor_id in assignments
-                            ],
+                            'auto_assigned_student_ids': [],
                         },
                     },
                     institution_id=institution_id,
@@ -3764,9 +4675,14 @@ def admin_user_edit(request, user_id):
             return redirect('admin_users')
     else:
         form = InstitutionUserForm(institution_id=institution_id, instance=user)
+    current_student = Student.objects.filter(
+        user=user,
+        institution_id=institution_id,
+    ).first()
     return render(request, 'riskapp/admin_user_edit.html', {
         'form': form,
         'account': user,
+        'current_student': current_student,
     })
 
 

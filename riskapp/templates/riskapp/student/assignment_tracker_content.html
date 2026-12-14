@@ -1,0 +1,254 @@
+{% load static %}
+<section class="tracker-summary-grid" aria-label="Assignment summary">
+    <article class="student-detail-panel tracker-gauge-panel">
+        <div class="student-panel-heading">
+            <div><p class="eyebrow">Support level</p><h2>Your progress at a glance</h2></div>
+            <span class="tracker-support-label tracker-support-label--{{ summary.support_level }}">{{ summary.support_level|title }}</span>
+        </div>
+        <div class="tracker-gauge-layout">
+            <svg class="tracker-gauge tracker-gauge--{{ summary.support_level }}" viewBox="0 0 120 120" role="img"
+                 aria-label="Support score {{ summary.support_score }} out of 100. {{ summary.support_message }} Support indicator only, not a grade or ranking.">
+                <circle class="tracker-gauge__track" cx="60" cy="60" r="48" pathLength="100"></circle>
+                <circle class="tracker-gauge__progress" cx="60" cy="60" r="48" pathLength="100"
+                        stroke-dasharray="100" stroke-dashoffset="{{ summary.gauge_offset }}"></circle>
+                <text class="tracker-gauge__score" x="60" y="58" text-anchor="middle">{{ summary.support_score }}</text>
+                <text class="tracker-gauge__caption" x="60" y="75" text-anchor="middle">support score</text>
+            </svg>
+            <div class="tracker-gauge-copy">
+                <p class="tracker-gauge-message">{{ summary.support_message }}</p>
+                <p class="tracker-gauge-disclaimer">A supportive indicator only—not a grade or ranking. Academic indicators are not disciplinary or eligibility decisions.</p>
+                <div class="tracker-gauge-labels" aria-label="Gauge levels">
+                    <span>Low</span><span>Moderate</span><span>High</span>
+                </div>
+            </div>
+        </div>
+    </article>
+    <div class="tracker-kpi-grid" aria-label="Current-term assignment metrics">
+        <article class="student-metric tracker-kpi">
+            <span class="student-metric__top">Submitted this term</span>
+            <strong>{% if summary.submission_rate is not None %}{{ summary.submission_rate|floatformat:1 }}%{% else %}—{% endif %}</strong>
+            <p>Based on recorded current-term work</p>
+        </article>
+        <article class="student-metric tracker-kpi">
+            <span class="student-metric__top">Assignments submitted</span>
+            <strong>{{ summary.submitted_count }} <small>/ {{ summary.total_count }}</small></strong>
+            <p>Current term only</p>
+        </article>
+        <article class="student-metric tracker-kpi">
+            <span class="student-metric__top">Overdue</span>
+            <strong>{{ summary.overdue_count }}</strong>
+            <p>Unsubmitted past deadlines</p>
+        </article>
+        <article class="student-metric tracker-kpi">
+            <span class="student-metric__top">Average days early</span>
+            <strong>{% if summary.average_early_days is not None %}{{ summary.average_early_days|floatformat:1 }} <small>days</small>{% else %}—{% endif %}</strong>
+            <p>Among work submitted early</p>
+        </article>
+    </div>
+</section>
+
+<section class="student-detail-panel tracker-deadlines" aria-labelledby="tracker-deadlines-title">
+    <div class="student-panel-heading">
+        <div><p class="eyebrow">Plan your next step</p><h2 id="tracker-deadlines-title">Next deadlines</h2></div>
+        <span class="student-record-count">Up to four unsubmitted items</span>
+    </div>
+    <div class="tracker-deadline-grid">
+        {% for item in summary.next_deadlines %}
+        <button class="tracker-deadline-card tracker-deadline-card--{{ item.status }}" type="button"
+                data-assignment-id="{{ item.assignment_id }}">
+            <span class="tracker-deadline-card__date">{{ item.deadline }}</span>
+            <strong>{{ item.title }}</strong>
+            <span>{{ item.course_code }}</span>
+        </button>
+        {% empty %}
+        <p class="student-empty-copy">You’re all caught up—there are no unsubmitted deadlines in the current term.</p>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="student-detail-panel tracker-timeline-panel" aria-labelledby="tracker-timeline-title">
+    <div class="student-panel-heading">
+        <div><p class="eyebrow">Course activity</p><h2 id="tracker-timeline-title">Submission timeline</h2></div>
+        <span class="student-record-count">Due dates in the current term</span>
+    </div>
+    {% if summary.timeline.rows %}
+    <div class="tracker-timeline-scroll">
+        <svg class="tracker-timeline" viewBox="0 0 {{ summary.timeline.width }} {{ summary.timeline.height }}"
+             role="img" aria-label="Assignment due dates by course. Each focusable dot opens assignment details.">
+            {% for row in summary.timeline.rows %}
+            <text class="tracker-timeline__course" x="8" y="{{ row.y|add:4 }}">{{ row.course_code }}</text>
+            <line class="tracker-timeline__row" x1="160" x2="940" y1="{{ row.y }}" y2="{{ row.y }}"></line>
+            {% for event in row.events %}
+            <circle class="tracker-timeline__dot tracker-timeline__dot--{{ event.status }}"
+                    cx="{{ event.x }}" cy="{{ event.y }}" r="6" tabindex="0" role="button"
+                    aria-label="{{ event.label }}" data-assignment-id="{{ event.assignment_id }}">
+                <title>{{ event.label }}</title>
+            </circle>
+            {% endfor %}
+            {% endfor %}
+            {% if summary.timeline.today_x %}
+            <line class="tracker-timeline__today" x1="{{ summary.timeline.today_x }}" x2="{{ summary.timeline.today_x }}"
+                  y1="8" y2="{{ summary.timeline.axis_y }}"></line>
+            <text class="tracker-timeline__today-label" x="{{ summary.timeline.today_x|add:5 }}" y="14">Today</text>
+            {% endif %}
+            <line class="tracker-timeline__axis" x1="160" x2="940" y1="{{ summary.timeline.axis_y }}" y2="{{ summary.timeline.axis_y }}"></line>
+            {% for tick in summary.timeline.ticks %}
+            <line class="tracker-timeline__tick" x1="{{ tick.x }}" x2="{{ tick.x }}" y1="{{ summary.timeline.axis_y|add:'-3' }}" y2="{{ summary.timeline.axis_y|add:3 }}"></line>
+            <text class="tracker-timeline__tick-label" x="{{ tick.x }}" y="{{ summary.timeline.height|add:'-3' }}" text-anchor="middle">{{ tick.label }}</text>
+            {% endfor %}
+        </svg>
+    </div>
+    <ul class="tracker-timeline-legend" aria-label="Timeline status key">
+        <li><span class="tracker-legend-dot tracker-legend-dot--submitted" aria-hidden="true"></span>Submitted</li>
+        <li><span class="tracker-legend-dot tracker-legend-dot--overdue" aria-hidden="true"></span>Overdue</li>
+        <li><span class="tracker-legend-dot tracker-legend-dot--upcoming" aria-hidden="true"></span>Upcoming</li>
+    </ul>
+    {% else %}
+    <p class="student-empty-copy">A timeline will appear when assignment due dates are recorded for this term.</p>
+    {% endif %}
+</section>
+
+<section class="student-detail-panel tracker-insights-panel" aria-labelledby="tracker-insights-title">
+    <div class="student-panel-heading">
+        <div><p class="eyebrow">Support, not judgement</p><h2 id="tracker-insights-title">A few helpful observations</h2></div>
+    </div>
+    <div class="tracker-insights-grid">
+        <article class="tracker-insight-card tracker-insight-card--pattern">
+            <h3>Pattern spotted</h3>
+            <p>{{ summary.pattern_insight }}</p>
+        </article>
+        {% if summary.prior_early_count %}
+        <article class="tracker-insight-card tracker-insight-card--positive">
+            <h3>Before that</h3>
+            <p>Before this term, you submitted {{ summary.prior_early_count }} assignment{{ summary.prior_early_count|pluralize }} early. That’s a helpful habit to build on.</p>
+        </article>
+        {% endif %}
+        <article class="tracker-insight-card tracker-insight-card--focus">
+            <h3>Focus area</h3>
+            {% if summary.focus_course %}
+            <p>{{ summary.focus_course.course_code }} currently has the lowest recorded submission rate at {{ summary.focus_course.rate|floatformat:1 }}%.</p>
+            {% else %}
+            <p>Course submission rates will appear when current-term assignments are recorded.</p>
+            {% endif %}
+        </article>
+    </div>
+    <div class="tracker-support-actions">
+        <a class="student-primary-button" href="{% url 'student_mentoring' %}">Request mentoring</a>
+        <a class="student-secondary-button" href="{% url 'student_recommendations' %}">Plan catch-up</a>
+    </div>
+</section>
+
+<section class="student-detail-panel tracker-course-panel" aria-labelledby="tracker-course-title">
+    <div class="student-panel-heading">
+        <div><p class="eyebrow">Your courses</p><h2 id="tracker-course-title">Submission rate by course</h2></div>
+    </div>
+    <div class="tracker-course-rates">
+        {% for course in summary.course_rates %}
+        <a class="tracker-course-rate" href="{% for link in course_links %}{% if link.value == course.course_code %}{{ link.href }}{% endif %}{% endfor %}"
+           aria-label="Filter by {{ course.course_code }}, {{ course.rate|floatformat:1 }} percent submitted">
+            <span class="tracker-course-rate__heading"><strong>{{ course.course_code }}</strong><span>{{ course.submitted }} / {{ course.total }} · {{ course.rate|floatformat:1 }}%</span></span>
+            <span class="tracker-course-progress" role="progressbar" aria-label="{{ course.course_code }} submission rate"
+                  aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ course.rate }}">
+                <span class="tracker-course-progress__fill {{ course.band }}" style="width: {{ course.rate }}%"></span>
+            </span>
+        </a>
+        {% empty %}
+        <p class="student-empty-copy">Course rates will appear when current-term assignments are recorded.</p>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="student-detail-panel tracker-table-panel" aria-labelledby="tracker-table-title">
+    <div class="student-panel-heading tracker-table-heading">
+        <div><p class="eyebrow">Your records</p><h2 id="tracker-table-title">Assignments</h2></div>
+        <span class="student-record-count">{{ page_obj.paginator.count }} record{{ page_obj.paginator.count|pluralize }}</span>
+    </div>
+    <form class="tracker-search-form" method="get" action="{% url 'student_assignments' %}">
+        <label class="sr-only" for="assignment-search">Search assignments</label>
+        <input id="assignment-search" type="search" name="q" value="{{ search }}" placeholder="Search assignments or courses" autocomplete="off">
+        {% if selected_status %}<input type="hidden" name="status" value="{{ selected_status }}">{% endif %}
+        {% if selected_course %}<input type="hidden" name="course" value="{{ selected_course }}">{% endif %}
+        <input type="hidden" name="sort" value="{{ active_sort }}">
+        <button class="student-secondary-button" type="submit">Search</button>
+    </form>
+
+    <nav class="tracker-filter-list" aria-label="Filter assignments by status">
+        {% for link in status_links %}
+        <a class="tracker-filter-chip{% if link.value == selected_status %} is-active{% endif %}"
+           href="{{ link.href }}"{% if link.value == selected_status %} aria-current="page"{% endif %}>{{ link.label }}</a>
+        {% endfor %}
+    </nav>
+    <nav class="tracker-filter-list tracker-filter-list--courses" aria-label="Filter assignments by course">
+        {% for link in course_links %}
+        <a class="tracker-filter-chip{% if link.value == selected_course %} is-active{% endif %}"
+           href="{{ link.href }}"{% if link.value == selected_course %} aria-current="page"{% endif %}>{{ link.label }}</a>
+        {% endfor %}
+    </nav>
+
+    <div class="student-table-wrap tracker-table-wrap">
+        <table class="tracker-table">
+            <thead>
+                <tr>
+                    {% for header in sort_headers %}
+                    <th scope="col" aria-sort="{{ header.aria_sort }}">
+                        <a href="{{ header.href }}">{{ header.label }}{% if header.arrow %}<span aria-hidden="true"> {{ header.arrow }}</span>{% endif %}</a>
+                    </th>
+                    {% endfor %}
+                    <th scope="col">Term</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr tabindex="0" data-assignment-row data-assignment-id="{{ row.record.pk }}"
+                    data-detail-url="{{ row.detail_url }}" aria-label="Open details for {{ row.record.assignment_name }}"
+                    aria-keyshortcuts="Enter Space">
+                    <td><button class="tracker-row-title" type="button" data-assignment-id="{{ row.record.pk }}">{{ row.record.assignment_name }}</button><span class="tracker-course-name">{{ row.record.course.code }} · {{ row.record.course.name }}</span></td>
+                    <td>{{ row.record.course.code }}</td>
+                    <td><span class="tracker-status-pill tracker-status-pill--{{ row.status }}">{{ row.status_label }}</span></td>
+                    <td>{{ row.record.due_date|date:'M j, Y'|default:'—' }}</td>
+                    <td>{{ row.record.submitted_on|date:'M j, Y'|default:'—' }}</td>
+                    <td>{{ row.timing }}</td>
+                    <td>{% if row.earlier_term %}<span class="tracker-term-badge">Earlier term</span>{% elif row.term_unrecorded %}<span class="tracker-term-muted">Not recorded</span>{% else %}Current term{% endif %}</td>
+                </tr>
+                {% empty %}
+                <tr><td class="tracker-empty-state" colspan="7">No assignments match. Clear the search or choose All status.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.has_other_pages %}
+    <nav class="tracker-pagination" aria-label="Assignment pages">
+        {% if page_urls.previous %}<a class="student-secondary-button" href="{{ page_urls.previous }}">Previous</a>{% endif %}
+        <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+        {% if page_urls.next %}<a class="student-primary-button" href="{{ page_urls.next }}">Show more</a>{% endif %}
+    </nav>
+    {% endif %}
+</section>
+
+<dialog class="tracker-dialog" id="assignment-detail-dialog" aria-labelledby="assignment-dialog-title">
+    <div class="tracker-dialog__header">
+        <div><p class="eyebrow">Assignment details</p><h2 id="assignment-dialog-title" data-assignment-title>Assignment</h2></div>
+        <button class="tracker-dialog__close" type="button" data-dialog-close aria-label="Close assignment details">×</button>
+    </div>
+    <p class="tracker-dialog-course" data-assignment-course></p>
+    <span class="tracker-status-pill" data-assignment-status></span>
+    <dl class="tracker-dialog-dates">
+        <div><dt>Due</dt><dd data-assignment-due>—</dd></div>
+        <div><dt>Submitted</dt><dd data-assignment-submitted>—</dd></div>
+        <div><dt>Timing</dt><dd data-assignment-timing>—</dd></div>
+    </dl>
+    <form class="tracker-note-form" data-note-form method="post">
+        {% csrf_token %}
+        <label for="assignment-note">A personal note</label>
+        <textarea id="assignment-note" name="text" rows="4" maxlength="{{ data.noteMaxLength }}" placeholder="Add a reminder for yourself"></textarea>
+        <button class="student-primary-button" type="submit">Save note</button>
+    </form>
+    <form class="tracker-extension-form" data-extension-form method="post" hidden>
+        {% csrf_token %}
+        <button class="student-secondary-button" type="submit">Ask for extension</button>
+    </form>
+</dialog>
+<div class="tracker-toast" data-tracker-toast role="status" aria-live="polite" aria-atomic="true" hidden></div>
+
+{{ data|json_script:"tracker-data" }}
+<script defer src="{% static 'riskapp/js/assignment_tracker.js' %}?v=1"></script>

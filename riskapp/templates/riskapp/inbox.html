@@ -5,7 +5,7 @@
 {% block content %}
 <section class="page-heading inbox-heading">
     <div>
-        <p class="eyebrow">Your workspace · Messages</p>
+        {% if inbox_role != 'mentor' %}<p class="eyebrow">Your workspace · Messages</p>{% endif %}
         <h1>Inbox</h1>
         <p class="page-description">{{ inbox_unread_count }} unread message{{ inbox_unread_count|pluralize }}.</p>
     </div>
@@ -35,10 +35,11 @@
         <a class="inbox-row{% if not row.read_at %} is-unread{% endif %}" href="{% if row.entry_type == 'message' %}{% url 'inbox_detail' row.id %}{% else %}{% url 'inbox' %}?notification_id={{ row.id }}{% endif %}">
             <span class="inbox-row__heading">
                 <span class="inbox-row__sender">{{ row.sender }}</span>
-                <time datetime="{{ row.created_at|date:'c' }}">{{ row.created_at|date:"M j" }}</time>
+                <time datetime="{{ row.created_at|date:'c' }}">{% if inbox_role == 'mentor' %}{{ row.created_at|date:"M j, Y" }}{% else %}{{ row.created_at|date:"M j" }}{% endif %}</time>
             </span>
             <span class="inbox-row__subject">{{ row.subject }}</span>
             <span class="inbox-row__preview">{{ row.preview }}</span>
+            {% if row.category == 'meetings' and row.meeting_at %}<span class="inbox-row__meeting-time">Meeting: {{ row.meeting_at|date:"M j, Y · g:i A" }}</span>{% endif %}
             <span class="inbox-row__meta">{{ row.category_label }}{% if row.group_count > 1 %} · {{ row.group_count }} messages{% endif %}</span>
         </a>
         {% empty %}
@@ -53,33 +54,54 @@
         <h2>{{ selected_message.subject }}</h2>
         <p class="inbox-detail__date"><time datetime="{{ selected_message.created_at|date:'c' }}">{{ selected_message.created_at|date:"M j, Y · g:i A" }}</time></p>
         <div class="inbox-detail__body">{{ selected_message.body|linebreaksbr }}</div>
+        {% if selected_message.student_name and selected_message.category == 'escalated_cases' or selected_message.student_name and inbox_role == 'mentor' %}
+        <div class="inbox-meeting-details">
+            <p><strong>Student:</strong> {{ selected_message.student_name }} ({{ selected_message.student_identifier }})</p>
+            <p><a href="{% url 'student_detail' selected_message.related_student_id %}">View student profile</a></p>
+            {% if selected_message.case_context %}
+            <p><strong>Original message:</strong> {{ selected_message.case_context.subject }}</p>
+            <p>{{ selected_message.case_context.body|linebreaksbr }}</p>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% if selected_message.category == 'meetings' %}
+        <div class="inbox-meeting-details">
+            {% if selected_message.meeting_at %}<p><strong>Meeting time:</strong> <time datetime="{{ selected_message.meeting_at|date:'c' }}">{{ selected_message.meeting_at|date:"M j, Y · g:i A" }}</time></p>{% endif %}
+            {% if selected_message.meeting_location %}<p><strong>Location or link:</strong> {{ selected_message.meeting_location }}</p>{% endif %}
+            <p><strong>Status:</strong> {{ selected_message.meeting_status_label }}</p>
+        </div>
+        {% endif %}
         {% if selected_message.is_mandatory %}<p class="inbox-mandatory">This message is required for your account.</p>{% endif %}
         {% if selected_type == 'message' %}
+        {% if inbox_role == 'mentor' %}<div class="inbox-message-management" role="group" aria-label="Message actions">{% endif %}
         <form class="inbox-detail__actions" method="post" action="{% url 'set_message_read_state' selected_message.id %}">
             {% csrf_token %}
-            {% if selected_message.read_at %}<input type="hidden" name="state" value="unread"><button class="button button-secondary inbox-action" type="submit">Mark unread</button>
-            {% else %}<input type="hidden" name="state" value="read"><button class="button button-secondary inbox-action" type="submit">Mark read</button>{% endif %}
+            {% if selected_message.read_at %}<input type="hidden" name="state" value="unread"><button class="button button-secondary inbox-action inbox-action--secondary-small" type="submit">Mark unread</button>
+            {% else %}<input type="hidden" name="state" value="read"><button class="button button-secondary inbox-action inbox-action--secondary-small" type="submit">Mark read</button>{% endif %}
         </form>
         {% if not selected_message.is_mandatory %}
-        <form class="inbox-detail__actions" method="post" action="{% url 'delete_inbox_message' selected_message.id %}">
+        <form class="inbox-detail__actions" method="post" action="{% url 'delete_inbox_message' selected_message.id %}"{% if inbox_role == 'mentor' %} data-mentor-confirm="Delete this message? This cannot be undone."{% endif %}>
             {% csrf_token %}
-            <button class="button button-secondary inbox-action" type="submit">Delete message</button>
+            <button class="button button-secondary inbox-action inbox-action--secondary-small" type="submit">Delete</button>
         </form>
         {% endif %}
+        {% if inbox_role == 'mentor' %}</div>{% endif %}
         {% if inbox_role == 'student' %}
-            {% if selected_message.category == 'meetings' and selected_message.action_state != 'confirmed' %}
+            {% if selected_message.category == 'meetings' and selected_message.action_state != 'confirmed' and selected_message.action_state != 'reschedule_requested' %}
             <form class="inbox-action-form" method="post" action="{% url 'inbox_message_action' selected_message.id %}">
                 {% csrf_token %}<input type="hidden" name="action" value="confirm_meeting">
                 <button class="button inbox-action" type="submit">Confirm meeting</button>
             </form>
             <form class="inbox-action-form" method="post" action="{% url 'inbox_message_action' selected_message.id %}">
                 {% csrf_token %}<input type="hidden" name="action" value="reschedule_meeting">
-                <label for="meeting-reschedule-note">Suggest another time</label>
+                <label for="meeting-reschedule-time">Suggest another date and time</label>
+                <input id="meeting-reschedule-time" type="datetime-local" name="meeting_at" required>
+                <label for="meeting-reschedule-note">Optional note</label>
                 <textarea id="meeting-reschedule-note" name="note" rows="2" maxlength="1000"></textarea>
                 <button class="button button-secondary inbox-action" type="submit">Request a new time</button>
             </form>
             {% endif %}
-            {% if selected_message.sender and selected_message.category != 'meetings' %}
+            {% if selected_message.sender and selected_message.category == 'mentor' %}
             <form class="inbox-action-form" method="post" action="{% url 'inbox_message_action' selected_message.id %}">
                 {% csrf_token %}<input type="hidden" name="action" value="reply">
                 <label for="student-reply-note">Reply to your mentor</label>
@@ -88,26 +110,47 @@
             </form>
             {% endif %}
         {% elif inbox_role == 'instructor' or inbox_role == 'mentor' %}
-            <form class="inbox-action-form" method="post" action="{% url 'inbox_message_action' selected_message.id %}">{% csrf_token %}<input type="hidden" name="action" value="acknowledge"><button class="button button-secondary inbox-action" type="submit">Acknowledge</button></form>
+            {% if selected_message.category == 'meetings' %}
+                {% if selected_message.acknowledged_at %}
+                <p class="inbox-meeting-reviewed">You have reviewed this meeting update.</p>
+                {% else %}
+                <form class="inbox-action-form" method="post" action="{% url 'inbox_message_action' selected_message.id %}">{% csrf_token %}<input type="hidden" name="action" value="acknowledge"><button class="button button-secondary inbox-action" type="submit">Mark update reviewed</button></form>
+                {% endif %}
+            {% elif selected_message.category == 'support_flags' or selected_message.category == 'help_requests' %}
+                <form class="inbox-action-form" method="post" action="{% url 'inbox_message_action' selected_message.id %}">{% csrf_token %}<input type="hidden" name="action" value="acknowledge"><button class="button button-secondary inbox-action" type="submit">Acknowledge</button></form>
+            {% endif %}
             {% if selected_message.has_student %}
-            <form class="inbox-action-form" method="post" action="{% url 'inbox_message_action' selected_message.id %}">
+            <form class="inbox-action-form{% if inbox_role == 'mentor' %} inbox-message-send{% endif %}" method="post" action="{% url 'inbox_message_action' selected_message.id %}">
                 {% csrf_token %}<input type="hidden" name="action" value="message_student">
                 <label for="student-message-note">Message the student</label><textarea id="student-message-note" name="note" rows="3" maxlength="1000" required></textarea>
                 <button class="button inbox-action" type="submit">Send message</button>
             </form>
-            <form class="inbox-action-form" method="post" action="{% url 'inbox_message_action' selected_message.id %}">
+            {% if selected_message.has_meeting_invitation and selected_message.category != 'meetings' %}
+            <p class="inbox-meeting-reviewed">Meeting invitation already sent. Status: {{ selected_message.meeting_status_label }}.</p>
+            {% endif %}
+            {% if selected_message.can_schedule_meeting %}
+            <form class="inbox-action-form{% if inbox_role == 'mentor' %} inbox-staff-note{% endif %}" method="post" action="{% url 'inbox_message_action' selected_message.id %}">
                 {% csrf_token %}<input type="hidden" name="action" value="set_meeting">
-                <label for="meeting-note">Set a meeting</label><textarea id="meeting-note" name="note" rows="2" maxlength="1000" required></textarea>
-                <button class="button button-secondary inbox-action" type="submit">Send meeting details</button>
+                <label for="meeting-time">Meeting date and time</label><input id="meeting-time" type="datetime-local" name="meeting_at" required>
+                <label for="meeting-location">Location or meeting link (optional)</label><input id="meeting-location" type="text" name="meeting_location" maxlength="255">
+                <label for="meeting-note">Agenda or details</label><textarea id="meeting-note" name="note" rows="2" maxlength="1000" required></textarea>
+                <button class="button button-secondary inbox-action" type="submit">{% if selected_message.category == 'meetings' %}Send revised invitation{% else %}Send meeting invitation{% endif %}</button>
             </form>
+            {% endif %}
             <form class="inbox-action-form" method="post" action="{% url 'inbox_message_action' selected_message.id %}">
                 {% csrf_token %}<input type="hidden" name="action" value="write_note">
                 <label for="private-note">Private staff note</label><textarea id="private-note" name="note" rows="3" maxlength="2000" required></textarea>
                 <button class="button button-secondary inbox-action" type="submit">Save note</button>
             </form>
-            <form class="inbox-action-form" method="post" action="{% url 'inbox_message_action' selected_message.id %}">{% csrf_token %}<input type="hidden" name="action" value="escalate_hod"><button class="button button-secondary inbox-action" type="submit">Escalate to HOD</button></form>
+            <form class="inbox-action-form{% if inbox_role == 'mentor' %} inbox-escalate{% endif %}" method="post" action="{% url 'inbox_message_action' selected_message.id %}"{% if inbox_role == 'mentor' %} data-mentor-confirm="Share this message and student details with the HOD?"{% endif %}>{% csrf_token %}<input type="hidden" name="action" value="escalate_hod"><button class="button button-secondary inbox-action" type="submit">Escalate to HOD</button></form>
             {% endif %}
         {% elif inbox_role == 'hod' %}
+            {% if selected_message.category == 'escalated_cases' and not selected_message.acknowledged_at %}
+            <form class="inbox-action-form" method="post" action="{% url 'inbox_message_action' selected_message.id %}">
+                {% csrf_token %}<input type="hidden" name="action" value="acknowledge">
+                <button class="button button-secondary inbox-action" type="submit">Acknowledge department case</button>
+            </form>
+            {% endif %}
             {% if selected_message.has_student %}
             <form class="inbox-action-form" method="post" action="{% url 'inbox_message_action' selected_message.id %}">
                 {% csrf_token %}<input type="hidden" name="action" value="reassign">
@@ -115,7 +158,12 @@
                 <select id="mentor-reassign" name="mentor_id" required><option value="">Choose a mentor</option>{% for mentor in mentor_options %}<option value="{{ mentor.pk }}">{{ mentor.name }}</option>{% endfor %}</select>
                 <button class="button inbox-action" type="submit">Reassign case</button>
             </form>
-            <form class="inbox-action-form" method="post" action="{% url 'inbox_message_action' selected_message.id %}">{% csrf_token %}<input type="hidden" name="action" value="remind_mentor"><button class="button button-secondary inbox-action" type="submit">Remind mentor</button></form>
+            <form class="inbox-action-form" method="post" action="{% url 'inbox_message_action' selected_message.id %}">
+                {% csrf_token %}<input type="hidden" name="action" value="remind_mentor">
+                <label for="hod-mentor-note">Message to mentor (optional)</label>
+                <textarea id="hod-mentor-note" name="note" rows="3" maxlength="1000" placeholder="Add instructions or a follow-up note"></textarea>
+                <button class="button button-secondary inbox-action" type="submit">Send message to mentor</button>
+            </form>
             {% endif %}
             <form class="inbox-action-form" method="post" action="{% url 'inbox_message_action' selected_message.id %}">{% csrf_token %}<input type="hidden" name="action" value="escalate_dean"><button class="button button-secondary inbox-action" type="submit">Escalate summary to Dean</button></form>
         {% elif inbox_role == 'dean' %}
@@ -167,5 +215,15 @@
         <button class="button inbox-action" type="submit">Send broadcast</button>
     </form>
 </section>
+{% endif %}
+{% if inbox_role == 'mentor' %}
+<dialog class="mentor-action-confirm-dialog" id="mentor-action-confirm" aria-labelledby="mentor-action-confirm-title" aria-describedby="mentor-action-confirm-message">
+    <h2 id="mentor-action-confirm-title">Confirm action</h2>
+    <p id="mentor-action-confirm-message" data-mentor-confirm-message></p>
+    <div class="mentor-action-confirm-dialog__actions">
+        <button class="button button-secondary" type="button" data-dialog-cancel>Cancel</button>
+        <button class="button" type="button" data-mentor-confirm-submit>Continue</button>
+    </div>
+</dialog>
 {% endif %}
 {% endblock %}

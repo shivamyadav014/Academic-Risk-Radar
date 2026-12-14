@@ -7,23 +7,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}{% if user_role == 'student' and page_title == 'Inbox' %}Inbox | Student success{% else %}Academic Risk Radar{% endif %}{% endblock %}</title>
     <link rel="stylesheet" href="{% static 'riskapp/css/base.css' %}">
-    <link rel="stylesheet" href="{% static 'riskapp/css/app.css' %}">
-    <link rel="stylesheet" href="{% static 'riskapp/css/components.css' %}">
+    <link rel="stylesheet" href="{% static 'riskapp/css/app.css' %}?v=sidebar-collapse-1">
+    <link rel="stylesheet" href="{% static 'riskapp/css/components.css' %}?v=mentor-alert-inbox-2">
     <link rel="stylesheet" href="{% static 'riskapp/css/tokens.css' %}?v=palette-contrast-4">
-    <link rel="stylesheet" href="{% static 'riskapp/css/product.css' %}?v=palette-contrast-4">
-    <link rel="stylesheet" href="{% static 'riskapp/css/site-polish.css' %}?v=12">
-    <link rel="stylesheet" href="{% static 'riskapp/css/inbox.css' %}?v=inbox-v1">
-    <link rel="stylesheet" href="{% static 'riskapp/css/student-portal.css' %}?v=4">
-    <link rel="stylesheet" href="{% static 'riskapp/css/mentor-workspace.css' %}?v=2">
+    <link rel="stylesheet" href="{% static 'riskapp/css/product.css' %}?v=profile-menu-polish-4">
+    <link rel="stylesheet" href="{% static 'riskapp/css/site-polish.css' %}?v=45">
+    <link rel="stylesheet" href="{% static 'riskapp/css/inbox.css' %}?v=inbox-v2">
+    <link rel="stylesheet" href="{% static 'riskapp/css/student-portal.css' %}?v=18">
     <link rel="stylesheet" href="{% static 'riskapp/css/role-workspace.css' %}?v=1">
-    {% if user_role == 'admin' %}<link rel="stylesheet" href="{% static 'riskapp/css/admin-workspace.css' %}?v=1">{% endif %}
+    <link rel="stylesheet" href="{% static 'riskapp/css/mentor-workspace.css' %}?v=9">
+    {% if user_role == 'admin' %}<link rel="stylesheet" href="{% static 'riskapp/css/admin-workspace.css' %}?v=7">{% endif %}
+    {% block extra_head %}{% endblock %}
+    {% if user.is_authenticated and user_role %}
+    <link rel="stylesheet" href="{% static 'chatbot/chatbot.css' %}?v=2">
+    <script defer src="{% static 'chatbot/chatbot.js' %}?v=1"></script>
+    {% endif %}
     <script defer src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js" crossorigin="anonymous"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous"></script>
-    <script defer src="{% static 'riskapp/js/app.js' %}?v=role-workspace-light-1"></script>
+    <script defer src="{% static 'riskapp/js/app.js' %}?v=dashboard-freshness-1"></script>
 </head>
 <body>
 <a class="skip-link" href="#main-content">Skip to main content</a>
-<div class="app-shell{% if request.resolver_match.url_name == 'login' %} login-app-shell{% endif %}">
+<div class="app-shell{% if request.resolver_match.url_name == 'login' or request.resolver_match.url_name == 'password_reset' or request.resolver_match.url_name == 'password_reset_done' or request.resolver_match.url_name == 'password_reset_confirm' or request.resolver_match.url_name == 'password_reset_complete' %} login-app-shell{% endif %}">
     <aside class="sidebar" id="main-sidebar">
         <a class="brand" href="{% url 'dashboard' %}">
             <img class="brand-logo" src="{% static 'riskapp/images/lpu-logo.png' %}" alt="Lovely Professional University logo">
@@ -36,26 +41,29 @@
         <nav class="nav-list" aria-label="Main navigation">
             {% if user.is_authenticated %}
                 {% for item in navigation_items %}
-                <a class="nav-link{% if item.active %} active{% endif %}" href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %}>
-                    <span class="nav-icon">{% include 'riskapp/partials/icon.html' with icon_name=item.icon %}</span><span class="nav-link-label">{{ item.label }}</span>{% if item.label == 'Inbox' and inbox_unread_count %}<span class="notification-count" aria-label="{{ inbox_unread_count }} unread messages">{{ inbox_unread_count }}</span>{% endif %}
+                <a class="nav-link{% if item.active %} active{% endif %}" href="{{ item.url }}"
+                   aria-label="{% if user_role == 'mentor' and item.label == 'At-risk students' %}Support alerts{% else %}{{ item.label }}{% endif %}"
+                   title="{% if user_role == 'mentor' and item.label == 'At-risk students' %}Support alerts{% else %}{{ item.label }}{% endif %}"
+                   {% if item.active %}aria-current="page"{% endif %}>
+                    <span class="nav-icon">{% include 'riskapp/partials/icon.html' with icon_name=item.icon %}</span><span class="nav-link-label">{% if user_role == 'mentor' and item.label == 'At-risk students' %}Support alerts{% else %}{{ item.label }}{% endif %}</span>{% if item.label == 'Inbox' and inbox_unread_count %}<span class="notification-count" aria-label="{{ inbox_unread_count }} unread messages">{{ inbox_unread_count }}</span>{% endif %}
                 </a>
                 {% endfor %}
             {% else %}
-                <a class="nav-link{% if request.resolver_match.url_name == 'login' %} active{% endif %}" href="{% url 'login' %}"{% if request.resolver_match.url_name == 'login' %} aria-current="page"{% endif %}>
+                <a class="nav-link{% if request.resolver_match.url_name == 'login' %} active{% endif %}" href="{% url 'login' %}" aria-label="Sign in" title="Sign in"{% if request.resolver_match.url_name == 'login' %} aria-current="page"{% endif %}>
                     <span class="nav-icon">{% include 'riskapp/partials/icon.html' with icon_name='logout' %}</span><span class="nav-link-label">Sign in</span>
                 </a>
             {% endif %}
         </nav>
         {% if user.is_authenticated %}
         <form class="student-sidebar-logout" method="post" action="{% url 'logout' %}">
-            {% csrf_token %}<button class="nav-link" type="submit"><span class="nav-icon">{% include 'riskapp/partials/icon.html' with icon_name='logout' %}</span><span class="nav-link-label">Log out</span></button>
+            {% csrf_token %}<button class="nav-link" type="submit" aria-label="Log out" title="Log out"><span class="nav-icon">{% include 'riskapp/partials/icon.html' with icon_name='logout' %}</span><span class="nav-link-label">Log out</span></button>
         </form>
         {% endif %}
         <div class="sidebar-spacer"></div>
         {% if user.is_authenticated %}
         <div class="privacy-note"><strong>Support, not judgement</strong>{% if user_role == 'student' and page_title == 'Inbox' %}Your information is used to support your learning.{% else %}Risk insights guide mentoring only. They are not disciplinary or eligibility decisions.{% endif %}</div>
         <div class="side-account">
-            <span class="avatar">{{ shell_display_name|slice:":1"|upper }}</span>
+            <span class="avatar">{% if user_role == 'mentor' and mentor_avatar_initials %}{{ mentor_avatar_initials }}{% else %}{{ shell_display_name|slice:":1"|upper }}{% endif %}</span>
             <span class="account-copy">
                 <span class="account-name">{{ shell_display_name }}</span>
                 <span class="account-role">{{ user_role|default:"Academic team" }}</span>
@@ -65,7 +73,7 @@
     </aside>
     <button class="sidebar-backdrop" type="button" data-sidebar-close aria-label="Close navigation" hidden></button>
 
-    <main id="main-content" class="main{% if request.resolver_match.url_name == 'login' %} login-layout{% endif %}" tabindex="-1">
+    <main id="main-content" class="main{% if request.resolver_match.url_name == 'login' or request.resolver_match.url_name == 'password_reset' or request.resolver_match.url_name == 'password_reset_done' or request.resolver_match.url_name == 'password_reset_confirm' or request.resolver_match.url_name == 'password_reset_complete' %} login-layout{% endif %}" tabindex="-1">
         <header class="topbar">
             <div class="topbar-title-group">
                 <button class="icon-button mobile-nav-toggle" type="button" aria-controls="main-sidebar" aria-expanded="false" aria-label="Menu">
@@ -83,7 +91,7 @@
                 </button>
             </div>
             <nav class="breadcrumb" aria-label="Breadcrumb">
-                <ol><li><a href="{% url 'dashboard' %}">{% if user_role == 'student' and page_title == 'Inbox' %}My workspace{% else %}Academic Risk Radar{% endif %}</a></li><li class="breadcrumb-separator" aria-hidden="true">/</li><li aria-current="page">{{ page_title }}</li></ol>
+                <ol><li><a href="{% url 'dashboard' %}">{% if user_role == 'student' and page_title == 'Inbox' %}My workspace{% else %}Academic Risk Radar{% endif %}</a></li><li class="breadcrumb-separator" aria-hidden="true">/</li><li aria-current="page">{% if user_role == 'mentor' and request.resolver_match.url_name == 'mentor_inbox' %}Support alerts{% else %}{{ page_title }}{% endif %}</li></ol>
             </nav>
             <div class="topbar-actions">
                 {% if user.is_authenticated %}
@@ -97,7 +105,9 @@
                          hx-swap="innerHTML">
                     <summary class="topbar-control notification-toggle" aria-label="Notifications">
                         {% include 'riskapp/partials/icon.html' with icon_name='bell' %}<span class="topbar-control-label">Notifications</span>
-                        <span class="notification-count" id="notification-count" {% if not unread_notification_count %}hidden{% endif %}>{{ unread_notification_count }}</span>
+                        <span class="notification-count" id="notification-count"
+                              aria-label="{{ unread_notification_count }} unread notifications"
+                              {% if not unread_notification_count %}hidden{% endif %}>{{ unread_notification_count }}</span>
                     </summary>
                     <div class="popover-panel notification-panel">
                         <div id="notification-panel-content" aria-live="polite">
@@ -106,19 +116,31 @@
                     </div>
                 </details>
                 <details class="topbar-popover user-menu">
-                    <summary class="topbar-control profile-toggle" aria-label="Profile menu">
-                        <span class="avatar">{{ shell_display_name|slice:":1"|upper }}</span>
+                    <summary class="topbar-control profile-toggle" aria-label="Profile menu" aria-controls="profile-menu-panel">
+                        <span class="avatar">{% if user_role == 'mentor' and mentor_avatar_initials %}{{ mentor_avatar_initials }}{% else %}{{ shell_display_name|slice:":1"|upper }}{% endif %}</span>
                         <span class="profile-toggle-name">{% if user_role == 'mentor' %}{{ shell_display_name }}{% else %}Profile{% endif %}</span>
                         {% include 'riskapp/partials/icon.html' with icon_name='chevron' %}
                     </summary>
-                    <div class="popover-panel profile-panel">
+                    <div class="popover-panel profile-panel" id="profile-menu-panel">
                         <strong>{{ shell_display_name }}</strong>
                         <span class="account-role">{{ user_role|default:"Academic team" }}</span>
-                        <a href="{% url 'privacy_notice' %}">Privacy notice</a>
-                        {% if user_role == 'student' %}<a href="{% url 'privacy_requests' %}">My data &amp; privacy</a>{% endif %}
-                        <button class="profile-menu-action" type="button" data-shortcuts-open aria-haspopup="dialog" aria-label="Help">
-                            {% include 'riskapp/partials/icon.html' with icon_name='help' %}<span>Help</span>
-                        </button>
+                        {% if user_role == 'student' %}
+                            <a href="{% url 'student_profile' %}">My Profile</a>
+                            <a href="{% url 'privacy_notice' %}">Privacy notice</a>
+                            <a href="{% url 'privacy_requests' %}">My data &amp; privacy</a>
+                        {% elif user_role == 'mentor' %}
+                            <a href="{% url 'mentor_profile' %}">My Profile</a>
+                        {% endif %}
+                        {% if user_role == 'mentor' %}
+                            <a class="profile-menu-action" href="{% url 'inbox' %}?category=help_requests">{% include 'riskapp/partials/icon.html' with icon_name='help' %}<span>Help &amp; support</span></a>
+                            <button class="profile-menu-action" type="button" data-shortcuts-open aria-haspopup="dialog" aria-controls="keyboard-shortcuts" aria-label="Keyboard shortcuts">
+                                {% include 'riskapp/partials/icon.html' with icon_name='help' %}<span>Keyboard shortcuts</span>
+                            </button>
+                        {% else %}
+                            <button class="profile-menu-action" type="button" data-shortcuts-open aria-haspopup="dialog" aria-controls="keyboard-shortcuts" aria-label="Help">
+                                {% include 'riskapp/partials/icon.html' with icon_name='help' %}<span>Help</span>
+                            </button>
+                        {% endif %}
                         <button class="profile-menu-action theme-toggle" type="button" aria-label="Switch theme" title="Toggle light and dark theme">
                             {% include 'riskapp/partials/icon.html' with icon_name='moon' %}<span>Theme</span>
                         </button>
@@ -128,21 +150,28 @@
                 {% endif %}
             </div>
         </header>
-        <div class="container{% if request.resolver_match.url_name == 'login' %} login-layout{% endif %}">
+        {% if user.is_authenticated %}
+        <div class="notification-live-region" data-notification-poll
+             data-updates-url="{% url 'notification_updates' %}"
+             data-inbox-url="{% url 'notification_inbox' %}"
+             data-latest-id="{{ notification_latest_id|default:0 }}"
+             role="region" aria-label="New notifications" aria-live="polite" aria-atomic="false"></div>
+        {% endif %}
+        <div class="container{% if request.resolver_match.url_name == 'login' %} login-layout{% endif %}{% if user_role == 'mentor' and request.resolver_match.url_name == 'mentor_progress' %} mentor-progress-container{% endif %}">
             {% if user.is_authenticated %}
             <dialog class="command-dialog" id="command-palette" aria-labelledby="command-palette-title">
                 <div class="command-dialog__header">
                     <div>
-                        <h2 id="command-palette-title">{{ copy.shell.command_palette_title }}</h2>
+                        <h2 id="command-palette-title">{% if user_role == 'student' or user_role == 'admin' %}{{ copy.shell.command_palette_pages_only_title }}{% else %}{{ copy.shell.command_palette_title }}{% endif %}</h2>
                         <p>{{ copy.shell.command_palette_hint }}</p>
                     </div>
                     <button class="icon-button" type="button" data-command-palette-close aria-label="{{ copy.drawer.close }}">{% include 'riskapp/partials/icon.html' with icon_name='close' %}</button>
                 </div>
-                <label class="sr-only" for="command-palette-input">{{ copy.shell.command_palette_input }}</label>
+                <label class="sr-only" for="command-palette-input">{% if user_role == 'student' or user_role == 'admin' %}{{ copy.shell.command_palette_pages_only_input }}{% else %}{{ copy.shell.command_palette_input }}{% endif %}</label>
                 <input id="command-palette-input" class="command-dialog__input" type="search" autocomplete="off"
-                       placeholder="{{ copy.shell.command_palette_input }}"
-                       data-student-search-url="{% url 'command_palette_students' %}"
-                       data-empty-label="{{ copy.shell.command_palette_empty }}"
+                       placeholder="{% if user_role == 'student' or user_role == 'admin' %}{{ copy.shell.command_palette_pages_only_input }}{% else %}{{ copy.shell.command_palette_input }}{% endif %}"
+                       {% if user_role != 'student' and user_role != 'admin' %}data-student-search-url="{% url 'command_palette_students' %}"{% endif %}
+                       data-empty-label="{% if user_role == 'student' or user_role == 'admin' %}{{ copy.shell.command_palette_pages_only_empty }}{% else %}{{ copy.shell.command_palette_empty }}{% endif %}"
                        data-load-error="{{ copy.shell.notification_load_error }}"
                        aria-controls="command-palette-results">
                 <div class="command-dialog__results" id="command-palette-results">
@@ -150,7 +179,7 @@
                         <h3 id="command-palette-pages-heading">{{ copy.shell.command_palette_pages }}</h3>
                         <ul aria-label="{{ copy.shell.command_palette_pages }}" data-command-pages></ul>
                     </section>
-                    {% if user_role != 'admin' %}
+                    {% if user_role != 'admin' and user_role != 'student' %}
                     <section aria-labelledby="command-palette-students-heading">
                         <h3 id="command-palette-students-heading">{{ copy.shell.command_palette_students }}</h3>
                         <ul aria-label="{{ copy.shell.command_palette_students }}" data-command-students aria-live="polite"></ul>
@@ -193,5 +222,8 @@
         </div>
     </main>
 </div>
+{% if user.is_authenticated and user_role %}
+    {% include 'chatbot/widget.html' %}
+{% endif %}
 </body>
 </html>

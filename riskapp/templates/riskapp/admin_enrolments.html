@@ -1,0 +1,80 @@
+{% extends 'riskapp/base.html' %}
+
+{% block title %}Student Enrolments | Academic Risk Radar{% endblock %}
+
+{% block content %}
+<div class="admin-users-page">
+    <header class="admin-users-hero">
+        <div>
+            <p class="eyebrow">Workspace · Administration</p>
+            <h1>Student enrolments</h1>
+            <p class="page-description">Assign institution students to a course section. The academic term is taken from that section.</p>
+        </div>
+        <span class="admin-users-badge">{{ enrolment_page.paginator.count }} enrolments</span>
+    </header>
+
+    <section class="admin-users-panel" aria-labelledby="enrolment-form-heading">
+        <header class="admin-users-panel__heading">
+            <div>
+                <p class="admin-users-panel__eyebrow">{% if editing_enrolment %}Update{% else %}Provision{% endif %}</p>
+                <h2 id="enrolment-form-heading">{% if editing_enrolment %}Edit enrolment{% else %}Create enrolment{% endif %}</h2>
+            </div>
+            <span class="admin-users-badge">Institution scoped</span>
+        </header>
+        <form method="post" class="admin-user-form">
+            {% csrf_token %}
+            {% for field in form %}
+            <label class="admin-user-form__field">
+                {{ field.label }}
+                {{ field }}
+                {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
+                {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+            </label>
+            {% endfor %}
+            {% for error in form.non_field_errors %}<p class="field-error" role="alert">{{ error }}</p>{% endfor %}
+            <div class="admin-user-form__actions">
+                <button class="button button-primary" type="submit">{% if editing_enrolment %}Save enrolment{% else %}Create enrolment{% endif %}</button>
+                {% if editing_enrolment %}<a class="button button-secondary" href="{% url 'admin_enrolments' %}">Cancel</a>{% endif %}
+            </div>
+        </form>
+    </section>
+
+    <section class="admin-users-panel" aria-labelledby="enrolment-list-heading">
+        <header class="admin-users-panel__heading">
+            <div>
+                <p class="admin-users-panel__eyebrow">Current records</p>
+                <h2 id="enrolment-list-heading">Institution enrolments</h2>
+            </div>
+            <span class="admin-users-badge">{{ enrolment_page.paginator.count }} records</span>
+        </header>
+        <div class="admin-users-table-wrap">
+            <table class="admin-users-table">
+                <thead>
+                    <tr><th>Student ID</th><th>Student</th><th>Course</th><th>Section</th><th>Academic term</th><th></th></tr>
+                </thead>
+                <tbody>
+                {% for enrolment in enrolment_page %}
+                    <tr>
+                        <td>{{ enrolment.student.student_id }}</td>
+                        <td>{{ enrolment.student.name }}</td>
+                        <td>{{ enrolment.course.code }} · {{ enrolment.course.name }}</td>
+                        <td>{{ enrolment.section.name|default:'Not assigned' }}</td>
+                        <td>{{ enrolment.semester }}</td>
+                        <td><a class="admin-users-edit-link" href="{% url 'admin_enrolment_edit' enrolment.pk %}">Edit</a></td>
+                    </tr>
+                {% empty %}
+                    <tr><td class="admin-users-empty" colspan="6">No enrolments in this institution yet.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if enrolment_page.has_other_pages %}
+        <nav class="admin-users-pagination" aria-label="Enrolment pages">
+            {% if enrolment_page.has_previous %}<a class="button button-secondary" href="?page={{ enrolment_page.previous_page_number }}">Previous</a>{% endif %}
+            <span>Page {{ enrolment_page.number }} of {{ enrolment_page.paginator.num_pages }}</span>
+            {% if enrolment_page.has_next %}<a class="button button-secondary" href="?page={{ enrolment_page.next_page_number }}">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

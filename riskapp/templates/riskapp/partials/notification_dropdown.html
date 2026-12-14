@@ -11,6 +11,12 @@
     <a href="{% url 'inbox_detail' notification.inbox_message_id %}">
     {% elif notification.kind == 'attendance_follow_up' and user_role == 'mentor' and notification.inbox_message_id %}
     <a href="{% url 'inbox_detail' notification.inbox_message_id %}">
+    {% elif notification.kind == 'staff_update' and user_role == 'mentor' and notification.inbox_message_id %}
+    <a href="{% url 'inbox_detail' notification.inbox_message_id %}">
+    {% elif notification.kind == 'staff_update' and user_role == 'hod' and notification.inbox_message_id %}
+    <a href="{% url 'inbox_detail' notification.inbox_message_id %}">
+    {% elif notification.kind == 'staff_update' and user_role == 'instructor' and notification.inbox_message_id %}
+    <a href="{% url 'inbox_detail' notification.inbox_message_id %}">
     {% elif notification.kind == 'mentor_chat_request' and user_role == 'mentor' %}
     <a href="{% url 'inbox' %}?category=help_requests">
     {% elif notification.alert_id and user_role == 'mentor' %}

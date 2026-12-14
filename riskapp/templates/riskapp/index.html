@@ -1,12 +1,11 @@
 {% extends 'riskapp/base.html' %}
 
-{% block title %}Students | Academic Risk Radar{% endblock %}
+{% block title %}{% if user_role == 'mentor' %}My mentees{% else %}Students{% endif %} | Academic Risk Radar{% endblock %}
 
 {% block content %}
 <section class="page-heading">
     <div>
-        <p class="eyebrow">Student success · Directory</p>
-        <h1>Student snapshot</h1>
+        <h1>{% if user_role == 'mentor' %}My mentees{% else %}Students{% endif %}</h1>
         <p class="page-description">A role-scoped view of student support signals. Open an individual profile for assessment context and mentoring history.</p>
     </div>
     <a class="button button-secondary" href="{% url 'dashboard' %}">&larr; Back to overview</a>
@@ -21,38 +20,46 @@
         <span class="badge">{{ user_role|title }} view</span>
     </div>
     <div class="table-wrap">
-        <table>
+        <table{% if user_role == 'mentor' %} class="mentor-directory-table"{% endif %}>
             <thead>
                 <tr>
                     <th>Student</th>
                     <th>Programme</th>
-                    <th>Mentor</th>
+                    {% if user_role != 'mentor' %}<th>Mentor</th>{% endif %}
                     <th>Current support need</th>
-                    <th></th>
+                    {% if user_role != 'mentor' %}<th></th>{% endif %}
                 </tr>
             </thead>
             <tbody>
                 {% for student in page_obj %}
-                <tr>
+                <tr{% if user_role == 'mentor' %} class="mentor-clickable-row" data-row-href="{% url 'student_detail' student.id %}" tabindex="0" aria-label="View profile for {{ student.name|title }}"{% endif %}>
                     <td>
-                        <a class="student-name" href="{% url 'student_detail' student.id %}">{{ student.name }}</a>
-                        <div class="muted student-id">{{ student.student_id }}</div>
+                        {% if user_role == 'mentor' %}
+                            <div class="mentor-name-actions">
+                                <a class="student-name" href="{% url 'student_detail' student.id %}">{{ student.name|title }}</a>
+                                <div class="muted student-id">{{ student.student_id }}</div>
+                                <a class="mentor-row-action" href="{% url 'student_detail' student.id %}">View profile</a>
+                            </div>
+                        {% else %}
+                            <span class="mentor-name-actions"><a class="student-name" href="{% url 'student_detail' student.id %}">{{ student.name|title }}</a></span>
+                            <div class="muted student-id">{{ student.student_id }}</div>
+                        {% endif %}
                     </td>
                     <td>{{ student.programme|default:"Not specified" }}</td>
-                    <td>{{ student.mentor.name|default:"Unassigned" }}</td>
+                    {% if user_role != 'mentor' %}<td>{{ student.mentor.name|default:"Unassigned" }}</td>{% endif %}
                     <td>
                         {% with latest=student.risk_snapshots.first %}
                             {% if latest %}
-                                <span class="badge {{ latest.band }}">{{ latest.band|title }}</span>
+                                {% if latest.status == 'insufficient_data' %}<span class="badge insufficient">Insufficient Data</span>{% elif user_role == 'mentor' %}<span class="mentor-risk-badge mentor-risk-badge--{{ latest.band }}">{{ latest.band|title }}{% if latest.score != None %} · {{ latest.score|floatformat:1 }}{% endif %}</span>{% else %}<span class="badge {{ latest.band }}">{{ latest.band|title }}</span>{% endif %}
                             {% else %}
                                 <span class="badge">Not assessed</span>
                             {% endif %}
                         {% endwith %}
                     </td>
-                    <td><a class="panel-link" href="{% url 'student_detail' student.id %}">View profile &rarr;</a></td>
+                    {% if user_role != 'mentor' %}<td><a class="panel-link" href="{% url 'student_detail' student.id %}">View profile &rarr;</a></td>{% endif %}
                 </tr>
                 {% empty %}
-                <tr><td colspan="5" class="empty-state">No students are available in your current scope.</td></tr>
+                <tr><td colspan="{% if user_role == 'mentor' %}3{% else %}5{% endif %}" class="empty-state">{% if user_role == 'mentor' %}No mentees are assigned.{% else %}No students are available in your current scope.{% endif %}</td></tr>
                 {% endfor %}
             </tbody>
         </table>

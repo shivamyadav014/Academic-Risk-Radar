@@ -1,10 +1,12 @@
 import re
 from collections import OrderedDict
+from datetime import datetime
 
 from django.contrib import messages as django_messages
 from django.contrib.auth.models import User
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import CharField, Q, Subquery
 from django.db.models.functions import Cast
 from django.http import HttpResponse, HttpResponseForbidden
@@ -34,6 +36,7 @@ from .services import create_in_app_notification, record_audit
 ROLE_CATEGORIES = {
     'student': (
         ('mentor', 'Mentor'),
+        ('meetings', 'Meetings'),
         ('attendance', 'Attendance'),
         ('deadlines', 'Deadlines'),
         ('system', 'System'),
@@ -54,6 +57,7 @@ ROLE_CATEGORIES = {
     ),
     'hod': (
         ('system', 'System'),
+        ('dean_messages', 'Dean messages'),
         ('escalated_cases', 'Escalated cases'),
         ('sla_breaches', 'SLA breaches'),
         ('mentor_workload', 'Mentor workload'),
@@ -79,6 +83,13 @@ LEGACY_CATEGORY_MAP = {
     'alert': 'support_flags',
     'escalation': 'escalated_cases',
     'follow_up': 'follow_ups_due',
+    'staff_update': 'support_flags',
+}
+MEETING_STATUS_LABELS = {
+    'pending': 'Awaiting student response',
+    'confirmed': 'Confirmed',
+    'reschedule_requested': 'Change requested',
+    'rescheduled': 'Updated invitation sent',
 }
 
 
@@ -93,8 +104,6 @@ def _role_scoped_messages(user, role=None):
     profile = UserProfile.objects.filter(user=user).first()
     queryset = Message.objects.filter(recipient=user)
     categories = [key for key, _label in _role_categories(role)]
-    if role == 'student':
-        categories.append('meetings')
     if role in {'mentor', 'instructor', 'hod'}:
         categories.append('internal_note')
     queryset = queryset.filter(category__in=categories)
@@ -159,7 +168,7 @@ def _legacy_scope_queryset(user, role=None):
             | Q(
                 kind='mentor_message',
                 inbox_message__recipient=user,
-                inbox_message__category='mentor',
+                inbox_message__category__in=('mentor', 'meetings'),
             )
         )
         queryset = queryset.filter(
@@ -193,10 +202,39 @@ def _legacy_scope_queryset(user, role=None):
                 inbox_message__related_content_type=ContentType.objects.get_for_model(Student),
                 inbox_message__related_object_id__in=Subquery(visible_student_ids),
             )
+            | Q(
+                kind='staff_update',
+                inbox_message__recipient=user,
+                inbox_message__category__in=('support_flags', 'meetings'),
+                inbox_message__related_content_type=ContentType.objects.get_for_model(Student),
+                inbox_message__related_object_id__in=Subquery(visible_student_ids),
+            )
+        )
+    elif role == 'instructor':
+        visible_student_ids = visible_students(user).annotate(
+            _inbox_object_id=Cast('pk', output_field=CharField())
+        ).values('_inbox_object_id')
+        queryset = queryset.filter(
+            Q(inbox_message__isnull=True)
+            | Q(
+            kind='staff_update',
+            inbox_message__recipient=user,
+            inbox_message__category='meetings',
+            inbox_message__related_content_type=ContentType.objects.get_for_model(Student),
+            inbox_message__related_object_id__in=Subquery(visible_student_ids),
+            )
         )
     else:
         queryset = queryset.filter(mentor_chat_request__isnull=True)
-    if role not in {'student', 'mentor'}:
+    if role == 'hod':
+        queryset = queryset.filter(
+            Q(inbox_message__isnull=True)
+            | Q(
+                kind='staff_update',
+                inbox_message__in=_role_scoped_messages(user, role).filter(category='escalated_cases'),
+            )
+        )
+    elif role not in {'student', 'mentor', 'instructor'}:
         queryset = queryset.filter(inbox_message__isnull=True)
     if role in {'student', 'mentor', 'instructor', 'hod'}:
         student_scope = Q(student__institution_id=profile.institution_id) if profile and profile.institution_id else (
@@ -236,7 +274,10 @@ def _legacy_inbox_queryset(user, role=None):
         kind for kind, category in category_map.items()
         if category in allowed_categories and (role != 'student' or kind in SAFE_STUDENT_LEGACY_KINDS)
     ]
-    return _legacy_scope_queryset(user, role).filter(kind__in=kinds)
+    return _legacy_scope_queryset(user, role).filter(
+        kind__in=kinds,
+        inbox_message__isnull=True,
+    )
 
 
 def _replace_names(text, names, replacement):
@@ -308,6 +349,8 @@ def _message_list(user, role, category='', search=''):
                 'created_at': message.created_at,
                 'read_at': message.read_at,
                 'is_mandatory': message.is_mandatory,
+                'meeting_at': message.meeting_at,
+                'meeting_location': message.meeting_location,
                 'action_state': message.action_state,
                 'group_count': 0,
                 'entry_type': 'message',
@@ -326,6 +369,8 @@ def _message_list(user, role, category='', search=''):
                 'created_at': message.created_at,
                 'read_at': message.read_at,
                 'is_mandatory': message.is_mandatory,
+                'meeting_at': message.meeting_at,
+                'meeting_location': message.meeting_location,
                 'action_state': message.action_state,
             })
 
@@ -370,8 +415,6 @@ def _message_list(user, role, category='', search=''):
             })
 
     category_labels = dict(_role_categories(role))
-    if role == 'student':
-        category_labels['meetings'] = 'Mentor'
     rows = sorted(groups.values(), key=lambda row: (row['created_at'], row['id']), reverse=True)
     for row in rows:
         if role == 'student':
@@ -446,6 +489,25 @@ def inbox_page(request, message_id=None):
             read_at__isnull=True,
         ).update(read_at=timezone.now())
         related_student = _related_student(selected)
+        meeting_root = (
+            _meeting_thread_root(selected)
+            if selected.category == 'meetings'
+            else selected
+        )
+        existing_meeting = None
+        can_schedule_meeting = False
+        if role in {'instructor', 'mentor'} and related_student is not None:
+            if selected.category == 'meetings':
+                can_schedule_meeting = (
+                    selected.action_state == 'reschedule_requested'
+                    and meeting_root.action_state == 'reschedule_requested'
+                )
+                existing_meeting = meeting_root
+            else:
+                existing_meeting = selected.replies.filter(
+                    category='meetings',
+                ).order_by('-created_at').first()
+                can_schedule_meeting = existing_meeting is None
         if related_student is not None:
             record_audit(
                 'inbox.student_detail_opened',
@@ -453,6 +515,22 @@ def inbox_page(request, message_id=None):
                 details={'message_id': selected.pk, 'student_id': related_student.pk},
                 institution_id=related_student.institution_id,
             )
+        case_context = None
+        if role == 'hod' and selected.category == 'escalated_cases' and related_student:
+            parent = selected.parent_message
+            if parent and parent.category in {'help_requests', 'support_flags', 'meetings'}:
+                case_context = {'subject': parent.subject, 'body': parent.body}
+        mentor_case = (
+            role == 'mentor' and related_student and selected.category == 'support_flags'
+            and selected.parent_message_id and selected.parent_message.category == 'escalated_cases'
+        )
+        if mentor_case:
+            original = selected.parent_message.parent_message
+            if (
+                original and original.category in {'help_requests', 'support_flags', 'meetings'}
+                and _related_student(original) == related_student
+            ):
+                case_context = {'subject': original.subject, 'body': original.body}
         selected = {
             'id': selected.pk,
             'subject': selected.subject,
@@ -463,11 +541,30 @@ def inbox_page(request, message_id=None):
             ),
             'created_at': selected.created_at,
             'read_at': selected.read_at,
+            'acknowledged_at': selected.acknowledged_at,
             'is_mandatory': selected.is_mandatory,
             'action_state': selected.action_state,
             'category': selected.category,
+            'meeting_at': selected.meeting_at or meeting_root.meeting_at,
+            'meeting_location': selected.meeting_location or meeting_root.meeting_location,
+            'meeting_status_label': _meeting_status_label(
+                (
+                    selected.action_state
+                    if selected.category == 'meetings' and (
+                        role == 'student' or selected.action_state == 'confirmed'
+                    )
+                    else existing_meeting.action_state
+                    if existing_meeting is not None
+                    else meeting_root.action_state or selected.action_state
+                )
+            ),
             'has_student': _related_student(selected) is not None,
+            'can_schedule_meeting': can_schedule_meeting,
+            'has_meeting_invitation': existing_meeting is not None,
             'related_student_id': getattr(_related_student(selected), 'pk', None),
+            'student_name': related_student.name if related_student and (role == 'hod' or mentor_case) else '',
+            'student_identifier': related_student.student_id if related_student and (role == 'hod' or mentor_case) else '',
+            'case_context': case_context,
             'is_quarantined_row': isinstance(selected.related_object, QuarantinedRecord),
             'entry_type': 'message',
         }
@@ -545,6 +642,9 @@ def _create_inbox_message(
     group_key='',
     mandatory=False,
     institution_id=None,
+    action_state='',
+    meeting_at=None,
+    meeting_location='',
 ):
     content_type = ContentType.objects.get_for_model(related) if related is not None else None
     if institution_id is None and related is not None:
@@ -564,7 +664,43 @@ def _create_inbox_message(
         group_key=group_key,
         institution_id=institution_id,
         is_mandatory=mandatory,
+        action_state=action_state,
+        meeting_at=meeting_at,
+        meeting_location=meeting_location,
     )
+
+
+def _parse_meeting_datetime(value):
+    if not value:
+        raise ValidationError('Choose a meeting date and time.')
+    try:
+        meeting_at = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValidationError('Enter a valid meeting date and time.') from exc
+    if timezone.is_naive(meeting_at):
+        meeting_at = timezone.make_aware(meeting_at, timezone.get_current_timezone())
+    if meeting_at <= timezone.now():
+        raise ValidationError('Choose a future meeting date and time.')
+    return meeting_at
+
+
+def _meeting_thread_root(message):
+    current = message
+    while (
+        current.parent_message_id
+        and current.parent_message.category == 'meetings'
+    ):
+        current = current.parent_message
+    return current
+
+
+def _meeting_group_key(message):
+    root = _meeting_thread_root(message)
+    return root.group_key or f'thread-{root.pk}'
+
+
+def _meeting_status_label(action_state):
+    return MEETING_STATUS_LABELS.get(action_state, 'Status not recorded')
 
 
 def _student_message_text(value):
@@ -608,51 +744,126 @@ def inbox_message_action(request, message_id=None):
                     django_messages.success(request, 'Your note has been sent to your mentor.')
                 else:
                     django_messages.success(request, 'Your mentor has been reminded about your open request.')
-            elif action in {'reply', 'reschedule_meeting'} and selected is not None:
-                if action == 'reschedule_meeting' and selected.category != 'meetings':
+            elif action == 'reschedule_meeting' and selected is not None:
+                if selected.category != 'meetings':
                     return HttpResponseForbidden('This action is not available.')
                 if selected.sender_id is None or selected.sender_id == request.user.pk:
+                    return HttpResponseForbidden('This message cannot be replied to.')
+                if _related_student(selected) != student:
+                    return HttpResponseForbidden('This meeting is not linked to your account.')
+                if selected.action_state in {'confirmed', 'reschedule_requested'}:
+                    raise ValidationError('This meeting cannot be changed in its current state.')
+                proposed_time = _parse_meeting_datetime(request.POST.get('meeting_at', '').strip())
+                text = _student_message_text(note)
+                reply_body = text or 'The student requested a different meeting time.'
+                with transaction.atomic():
+                    selected.action_state = 'reschedule_requested'
+                    selected.save(update_fields=['action_state'])
+                    meeting_root = _meeting_thread_root(selected)
+                    if meeting_root.pk != selected.pk:
+                        meeting_root.action_state = 'reschedule_requested'
+                        meeting_root.save(update_fields=['action_state'])
+                    reply = _create_inbox_message(
+                        selected.sender,
+                        request.user,
+                        'meetings',
+                        'Meeting time change requested',
+                        reply_body,
+                        related=student,
+                        parent=selected,
+                        group_key=_meeting_group_key(selected),
+                        action_state='reschedule_requested',
+                        meeting_at=proposed_time,
+                        meeting_location=selected.meeting_location,
+                    )
+                    create_in_app_notification(
+                        selected.sender,
+                        'staff_update',
+                        'Student requested a new meeting time',
+                        'A student requested a different time. Open your meetings inbox to review it.',
+                        inbox_message=reply,
+                    )
+                django_messages.success(request, 'Your new meeting time has been requested.')
+            elif action == 'reply' and selected is not None:
+                if (
+                    selected.category != 'mentor'
+                    or selected.sender_id is None
+                    or selected.sender_id == request.user.pk
+                    or _related_student(selected) != student
+                ):
                     return HttpResponseForbidden('This message cannot be replied to.')
                 text = _student_message_text(note)
                 if not text:
                     raise ValidationError('Write a short note before sending.')
-                reply_subject = (
-                    'Meeting reschedule request'
-                    if action == 'reschedule_meeting'
-                    else 'A message from a student'
-                )
                 _create_inbox_message(
                     selected.sender,
                     request.user,
                     'help_requests',
-                    reply_subject,
+                    'A message from a student',
                     text,
                     related=_related_student(selected),
                     parent=selected,
                     group_key=f'thread-{selected.pk}',
                 )
-                selected.action_state = (
-                    'reschedule_requested'
-                    if action == 'reschedule_meeting'
-                    else selected.action_state
-                )
-                selected.save(update_fields=['action_state'])
                 django_messages.success(request, 'Your message has been sent.')
             elif action == 'confirm_meeting' and selected is not None and selected.category == 'meetings':
-                selected.action_state = 'confirmed'
-                selected.acknowledged_at = timezone.now()
-                selected.save(update_fields=['action_state', 'acknowledged_at'])
+                if (
+                    selected.sender_id is None
+                    or selected.sender_id == request.user.pk
+                    or _related_student(selected) != student
+                ):
+                    return HttpResponseForbidden('This meeting is not available.')
+                if selected.action_state in {'confirmed', 'reschedule_requested'}:
+                    raise ValidationError('This meeting cannot be confirmed in its current state.')
+                with transaction.atomic():
+                    selected.action_state = 'confirmed'
+                    selected.acknowledged_at = timezone.now()
+                    selected.save(update_fields=['action_state', 'acknowledged_at'])
+                    meeting_root = _meeting_thread_root(selected)
+                    if meeting_root.pk != selected.pk:
+                        meeting_root.action_state = 'confirmed'
+                        meeting_root.save(update_fields=['action_state'])
+                    reply = _create_inbox_message(
+                        selected.sender,
+                        request.user,
+                        'meetings',
+                        'Meeting confirmed',
+                        'The student confirmed the proposed meeting time.',
+                        related=student,
+                        parent=selected,
+                        group_key=_meeting_group_key(selected),
+                        action_state='confirmed',
+                        meeting_at=selected.meeting_at,
+                        meeting_location=selected.meeting_location,
+                    )
+                    create_in_app_notification(
+                        selected.sender,
+                        'staff_update',
+                        'Student confirmed a meeting',
+                        'A student confirmed the proposed meeting time. Open your meetings inbox for details.',
+                        inbox_message=reply,
+                    )
                 django_messages.success(request, 'Meeting confirmed.')
             else:
                 return HttpResponseForbidden('This action is not available.')
         elif role in {'instructor', 'mentor'} and selected is not None:
             student = _related_student(selected)
             if action == 'acknowledge':
+                if selected.category not in {'support_flags', 'help_requests', 'meetings'}:
+                    return HttpResponseForbidden('This action is not available.')
                 selected.acknowledged_at = timezone.now()
-                selected.action_state = 'acknowledged'
                 selected.read_at = selected.read_at or timezone.now()
-                selected.save(update_fields=['acknowledged_at', 'action_state', 'read_at'])
-                django_messages.success(request, 'The message has been acknowledged.')
+                update_fields = ['acknowledged_at', 'read_at']
+                if selected.category != 'meetings':
+                    selected.action_state = 'acknowledged'
+                    update_fields.append('action_state')
+                selected.save(update_fields=update_fields)
+                django_messages.success(
+                    request,
+                    'The meeting update has been marked as reviewed.'
+                    if selected.category == 'meetings'
+                    else 'The message has been acknowledged.',
+                )
             elif action in {'message_student', 'set_meeting'}:
                 if student is None or student.user_id is None:
                     raise ValidationError('This message is not linked to a student account.')
@@ -660,27 +871,79 @@ def inbox_message_action(request, message_id=None):
                 if not text:
                     raise ValidationError('Add a short, supportive note before sending.')
                 meeting = action == 'set_meeting'
-                outbound = _create_inbox_message(
-                    student.user,
-                    request.user,
-                    'mentor',
-                    'Meeting invitation' if meeting else 'A message from your academic team',
-                    text,
-                    related=student,
-                    parent=selected,
-                    group_key=f'thread-{selected.pk}',
-                    mandatory=meeting,
-                )
-                create_in_app_notification(
-                    student.user,
-                    'mentor_message',
-                    'New message from your academic team',
-                    'Open your inbox to read it.',
-                    inbox_message=outbound,
+                meeting_root = (
+                    _meeting_thread_root(selected)
+                    if meeting and selected.category == 'meetings'
+                    else None
                 )
                 if meeting:
-                    selected.action_state = 'meeting_set'
-                    selected.save(update_fields=['action_state'])
+                    if meeting_root is not None:
+                        if (
+                            selected.action_state != 'reschedule_requested'
+                            or meeting_root.action_state != 'reschedule_requested'
+                        ):
+                            raise ValidationError(
+                                'A revised invitation can only be sent after the student requests a new time.'
+                            )
+                    elif selected.replies.filter(category='meetings').exists():
+                        raise ValidationError(
+                            'A meeting invitation already exists for this inbox item.'
+                        )
+                    meeting_at = _parse_meeting_datetime(request.POST.get('meeting_at', '').strip())
+                    meeting_location = request.POST.get('meeting_location', '').strip()
+                    if len(meeting_location) > 255:
+                        raise ValidationError('Keep the meeting location under 256 characters.')
+                    parent_message = meeting_root or selected
+                    group_key = _meeting_group_key(selected)
+                    with transaction.atomic():
+                        outbound = _create_inbox_message(
+                            student.user,
+                            request.user,
+                            'meetings',
+                            'Meeting invitation',
+                            text,
+                            related=student,
+                            parent=parent_message,
+                            group_key=group_key,
+                            mandatory=True,
+                            action_state='pending',
+                            meeting_at=meeting_at,
+                            meeting_location=meeting_location,
+                        )
+                        create_in_app_notification(
+                            student.user,
+                            'mentor_message',
+                            'Meeting invitation',
+                            'A meeting invitation is waiting in your inbox.',
+                            inbox_message=outbound,
+                        )
+                        if selected.category == 'meetings':
+                            meeting_root.action_state = 'pending'
+                            meeting_root.save(update_fields=['action_state'])
+                            if selected.pk != meeting_root.pk:
+                                selected.action_state = 'rescheduled'
+                                selected.save(update_fields=['action_state'])
+                        else:
+                            selected.action_state = 'meeting_set'
+                            selected.save(update_fields=['action_state'])
+                else:
+                    outbound = _create_inbox_message(
+                        student.user,
+                        request.user,
+                        'mentor',
+                        'A message from your academic team',
+                        text,
+                        related=student,
+                        parent=selected,
+                        group_key=f'thread-{selected.pk}',
+                    )
+                    create_in_app_notification(
+                        student.user,
+                        'mentor_message',
+                        'New message from your academic team',
+                        'Open your inbox to read it.',
+                        inbox_message=outbound,
+                    )
                 django_messages.success(request, 'The student has been sent a message.')
                 return redirect('inbox_detail', message_id=selected.pk)
             elif action == 'write_note':
@@ -702,7 +965,7 @@ def inbox_message_action(request, message_id=None):
                 hods = _role_users('hod', student.institution_id, student.department)
                 created = 0
                 for hod in hods:
-                    _create_inbox_message(
+                    escalation = _create_inbox_message(
                         hod,
                         request.user,
                         'escalated_cases',
@@ -710,6 +973,11 @@ def inbox_message_action(request, message_id=None):
                         'A case in your department needs a supportive review.',
                         related=student,
                         parent=selected,
+                    )
+                    create_in_app_notification(
+                        hod, 'staff_update', 'Department case needs review',
+                        'Open your inbox to review a newly escalated case.',
+                        inbox_message=escalation,
                     )
                     created += 1
                 if not created:
@@ -721,9 +989,17 @@ def inbox_message_action(request, message_id=None):
                 return HttpResponseForbidden('This action is not available.')
         elif role == 'hod' and selected is not None:
             student = _related_student(selected)
-            if action in {'reassign', 'remind_mentor'}:
+            if action == 'acknowledge' and selected.category == 'escalated_cases':
+                selected.acknowledged_at = timezone.now()
+                selected.action_state = 'acknowledged'
+                selected.read_at = selected.read_at or timezone.now()
+                selected.save(update_fields=['acknowledged_at', 'action_state', 'read_at'])
+                django_messages.success(request, 'The department case has been acknowledged.')
+            elif action in {'reassign', 'remind_mentor'}:
                 if student is None:
                     raise ValidationError('This message is not linked to a department student.')
+                if action == 'remind_mentor' and len(note) > 1000:
+                    raise ValidationError('Please keep your message under 1,000 characters.')
                 if action == 'reassign':
                     mentor = get_object_or_404(
                         FacultyMentor.objects.select_related('user').filter(
@@ -732,7 +1008,7 @@ def inbox_message_action(request, message_id=None):
                             user__profile__role='mentor',
                             user__is_active=True,
                         ),
-                        user_id=request.POST.get('mentor_id'),
+                        pk=request.POST.get('mentor_id'),
                     )
                     student.mentor = mentor
                     student.save(update_fields=['mentor'])
@@ -745,24 +1021,34 @@ def inbox_message_action(request, message_id=None):
                     recipient = student.mentor.user
                     subject = 'A department head sent a follow-up reminder'
                     action_state = selected.action_state
-                _create_inbox_message(
+                mentor_message = _create_inbox_message(
                     recipient,
                     request.user,
                     'support_flags',
                     subject,
+                    note if action == 'remind_mentor' and note else
                     'Please review the assigned case and record the next supportive step.',
                     related=student,
                     parent=selected,
                 )
+                create_in_app_notification(
+                    recipient,
+                    'staff_update',
+                    subject,
+                    'Open your inbox to read the department head’s message.'
+                    if action == 'remind_mentor' and note else mentor_message.body,
+                    inbox_message=mentor_message,
+                )
                 if action == 'reassign':
                     selected.action_state = action_state
-                    selected.save(update_fields=['action_state'])
                     record_audit(
                         'inbox.case_reassigned',
                         actor=request.user.username,
                         details={'message_id': selected.pk, 'student_id': student.pk, 'mentor_id': mentor.pk},
                         institution_id=student.institution_id,
                     )
+                selected.acknowledged_at = selected.acknowledged_at or timezone.now()
+                selected.save(update_fields=['action_state', 'acknowledged_at'])
                 django_messages.success(request, 'The mentor has been updated.')
             elif action == 'escalate_dean':
                 profile = _profile(request.user)
@@ -782,6 +1068,9 @@ def inbox_message_action(request, message_id=None):
                     count += 1
                 if not count:
                     raise ValidationError('No dean is available for this institution.')
+                selected.action_state = 'escalated_to_dean'
+                selected.acknowledged_at = selected.acknowledged_at or timezone.now()
+                selected.save(update_fields=['action_state', 'acknowledged_at'])
                 django_messages.success(request, 'An aggregate summary has been sent to the dean.')
             else:
                 return HttpResponseForbidden('This action is not available.')
@@ -811,7 +1100,7 @@ def inbox_message_action(request, message_id=None):
                     _create_inbox_message(
                         hod,
                         request.user,
-                        'approvals',
+                        'dean_messages',
                         'A message from the dean',
                         text,
                         parent=selected,
@@ -911,9 +1200,15 @@ def set_message_read_state(request, message_id):
     if state == 'read' and message.read_at is None:
         message.read_at = timezone.now()
         message.save(update_fields=['read_at'])
+        Notification.objects.filter(
+            user=request.user,
+            inbox_message=message,
+            read_at__isnull=True,
+        ).update(read_at=message.read_at)
     elif state == 'unread' and message.read_at is not None:
         message.read_at = None
         message.save(update_fields=['read_at'])
+        Notification.objects.filter(user=request.user, inbox_message=message).update(read_at=None)
     return redirect('inbox')
 
 
@@ -928,9 +1223,20 @@ def set_notification_read_state(request, notification_id):
     if state == 'read' and notification.read_at is None:
         notification.read_at = timezone.now()
         notification.save(update_fields=['read_at'])
+        if notification.inbox_message_id:
+            Message.objects.filter(
+                pk=notification.inbox_message_id,
+                recipient=request.user,
+                read_at__isnull=True,
+            ).update(read_at=notification.read_at)
     elif state == 'unread' and notification.read_at is not None:
         notification.read_at = None
         notification.save(update_fields=['read_at'])
+        if notification.inbox_message_id:
+            Message.objects.filter(
+                pk=notification.inbox_message_id,
+                recipient=request.user,
+            ).update(read_at=None)
     return redirect('inbox')
 
 
@@ -938,9 +1244,10 @@ def set_notification_read_state(request, notification_id):
 @require_POST
 def mark_inbox_read(request):
     role = user_role(request.user)
+    now = timezone.now()
     messages = _role_scoped_messages(request.user, role).filter(read_at__isnull=True)
-    messages.update(read_at=timezone.now())
-    _legacy_inbox_queryset(request.user, role).filter(read_at__isnull=True).update(read_at=timezone.now())
+    messages.update(read_at=now)
+    _legacy_scope_queryset(request.user, role).filter(read_at__isnull=True).update(read_at=now)
     return redirect('inbox')
 
 

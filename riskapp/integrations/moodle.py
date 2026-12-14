@@ -110,6 +110,7 @@ def import_moodle_activity(institution: Institution, rows: list[dict]) -> DataIm
     processed = 0
     quarantined = 0
     quarantine_rows = []
+    affected_user_ids = set()
     for row_number, row in enumerate(rows, start=1):
         try:
             with transaction.atomic():
@@ -127,6 +128,7 @@ def import_moodle_activity(institution: Institution, rows: list[dict]) -> DataIm
                     },
                 )
                 processed += 1
+                affected_user_ids.add(student.user_id)
         except (
             Student.DoesNotExist,
             Course.DoesNotExist,
@@ -153,6 +155,11 @@ def import_moodle_activity(institution: Institution, rows: list[dict]) -> DataIm
     log.quarantined_records = quarantined
     log.status = 'partial' if quarantined else 'success'
     log.save(update_fields=['processed_records', 'quarantined_records', 'status'])
+    if affected_user_ids:
+        from riskapp.lms_activity import invalidate_summary_for_user
+
+        for user_id in affected_user_ids:
+            invalidate_summary_for_user(user_id)
     record_audit(
         'moodle.activity_sync_completed',
         actor='moodle-sync',

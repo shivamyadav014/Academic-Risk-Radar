@@ -44,7 +44,7 @@
             <span class="admin-metric-card__icon">{% include 'riskapp/partials/icon.html' with icon_name='users' %}</span>
             <p class="admin-metric-card__label">Accounts</p>
             <p class="admin-metric-card__value">{{ total_account_count }}</p>
-            <p class="admin-metric-card__note">{{ active_account_count }} active · {{ faculty_count }} faculty · {{ department_count }} departments</p>
+            <p class="admin-metric-card__note">{{ active_account_count }} active · {{ faculty_count }} faculty · {{ department_count }} department{{ department_count|pluralize }}</p>
         </article>
         <article class="admin-metric-card admin-metric-card--students">
             <span class="admin-metric-card__icon">{% include 'riskapp/partials/icon.html' with icon_name='book' %}</span>

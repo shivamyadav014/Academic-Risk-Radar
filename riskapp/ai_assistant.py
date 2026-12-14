@@ -8,23 +8,18 @@ free-text intervention notes to that provider.
 
 from __future__ import annotations
 
-import json
 import logging
-import re
 from dataclasses import dataclass
 from typing import Any
 
-import requests
 from django.conf import settings
+
+from chatbot.services.ai_provider import OpenAIResponsesProvider
+from chatbot.services.privacy import redact_sensitive_identifiers
 
 from .risk_engine import recommended_actions
 
 logger = logging.getLogger(__name__)
-
-_EMAIL_PATTERN = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
-_PHONE_PATTERN = re.compile(r"\b(?:\+?\d[\d\s().-]{7,}\d)\b")
-_STUDENT_REFERENCE_PATTERN = re.compile(r"\b[A-Za-z]{1,6}[-_ ]?\d{3,}\b")
-
 
 @dataclass(frozen=True)
 class SupportGuidance:
@@ -110,6 +105,15 @@ def _ranked_factors(snapshot) -> list[dict[str, Any]]:
 
 def deidentified_snapshot_summary(snapshot) -> dict[str, Any]:
     """Return the minimal, identifier-free evidence allowed outside the app."""
+    if snapshot.status == 'insufficient_data':
+        return {
+            'status': 'insufficient_data',
+            'support_band': 'insufficient_data',
+            'indicator_score': None,
+            'model_version': str(snapshot.model_version.version_name),
+            'indicators': [],
+            'deterioration_signals': [],
+        }
     source = snapshot.contributing_factors or {}
     indicators = []
     for factor in _ranked_factors(snapshot)[:4]:
@@ -150,9 +154,7 @@ def deidentified_snapshot_summary(snapshot) -> dict[str, Any]:
 
 def _redact_question(question: str) -> str:
     """Remove common identifiers before an optional external request."""
-    redacted = _EMAIL_PATTERN.sub('[redacted email]', question)
-    redacted = _PHONE_PATTERN.sub('[redacted phone]', redacted)
-    return _STUDENT_REFERENCE_PATTERN.sub('[redacted reference]', redacted)
+    return redact_sensitive_identifiers(question)
 
 
 def _local_guidance(summary: dict[str, Any], question: str) -> str:
@@ -260,44 +262,22 @@ def _structured_plan(summary: dict[str, Any], question: str, focus_area: str) ->
 
 def _request_openai_guidance(summary: dict[str, Any], question: str, focus_area: str) -> str:
     """Call the Responses API only with a de-identified summary."""
-    response = requests.post(
-        'https://api.openai.com/v1/responses',
-        headers={
-            'Authorization': f'Bearer {settings.OPENAI_API_KEY}',
-            'Content-Type': 'application/json',
-        },
-        json={
-            'model': settings.OPENAI_MODEL,
-            'instructions': (
+    response = OpenAIResponsesProvider().generate(
+        instructions=(
             'You are an academic support assistant. Use only the supplied, de-identified '
             'rules-based risk summary. Do not infer facts that are not present. Do not make '
             'disciplinary, admissions, grading, eligibility, mental-health, or medical decisions. '
             'Offer 3 short, practical, student-centred support steps and one respectful check-in '
             'question. State that a mentor or instructor makes the final support decision. '
             'Never request, repeat, or invent personal identifiers.'
-            ),
-            'input': json.dumps({
+        ),
+        input_payload={
                 'academic_signal_summary': summary,
                 'support_team_question': _redact_question(question),
                 'selected_support_focus': focus_area,
-            }),
         },
-        timeout=settings.AI_ASSISTANT_TIMEOUT_SECONDS,
     )
-    response.raise_for_status()
-    payload = response.json()
-    answer = str(payload.get('output_text') or '').strip()
-    if not answer:
-        answer = '\n'.join(
-            str(content.get('text', '')).strip()
-            for output in payload.get('output', [])
-            if output.get('type') == 'message'
-            for content in output.get('content', [])
-            if content.get('type') == 'output_text'
-        ).strip()
-    if not answer:
-        raise ValueError('The AI provider returned an empty response.')
-    return answer
+    return response.text
 
 
 def generate_support_guidance(

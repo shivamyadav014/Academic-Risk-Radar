@@ -1,0 +1,412 @@
+.student-mentoring-page {
+    --mentoring-surface: var(--color-surface);
+    --mentoring-raised: var(--color-surface-raised);
+    --mentoring-text: var(--color-text);
+    --mentoring-muted: var(--color-text-muted);
+    --mentoring-border: var(--color-border);
+    display: grid;
+    gap: 16px;
+    color: var(--mentoring-text);
+}
+
+html[data-role="student"][data-theme="dark"] .student-mentoring-page {
+    --mentoring-surface: #1e293b;
+    --mentoring-raised: #273449;
+    --mentoring-text: #f8fafc;
+    --mentoring-muted: #cbd5e1;
+    --mentoring-border: #475569;
+}
+
+.student-mentoring-page .mentoring-page-content {
+    display: grid;
+    gap: 14px;
+}
+
+.student-mentoring-page .mentoring-columns {
+    display: grid;
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+    align-items: start;
+    gap: 14px;
+}
+
+.student-mentoring-page .mentoring-primary-column,
+.student-mentoring-page .mentoring-sessions-column {
+    display: grid;
+    min-width: 0;
+    align-content: start;
+    gap: 14px;
+}
+
+.student-mentoring-page .mentoring-card {
+    min-width: 0;
+    border-color: var(--mentoring-border);
+    border-radius: 9px;
+    background: var(--mentoring-surface);
+    color: var(--mentoring-text);
+}
+
+.student-mentoring-page .student-panel-heading h2 {
+    color: var(--mentoring-text);
+}
+
+.student-mentoring-page .mentoring-person {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 12px 0;
+}
+
+.student-mentoring-page .mentoring-avatar {
+    display: grid;
+    width: 48px;
+    height: 48px;
+    flex: 0 0 48px;
+    place-items: center;
+    border: 1px solid var(--color-border);
+    border-radius: 50%;
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+    font-size: 16px;
+    font-weight: 750;
+}
+
+.student-mentoring-page .mentoring-person h3 {
+    margin: 0;
+    color: var(--mentoring-text);
+    font-size: 17px;
+}
+
+.student-mentoring-page .mentoring-person p,
+.student-mentoring-page .mentoring-meta,
+.student-mentoring-page .mentoring-request-date,
+.student-mentoring-page .mentoring-waiting,
+.student-mentoring-page .mentoring-session-list time,
+.student-mentoring-page .mentoring-session-list p,
+.student-mentoring-page .mentoring-empty-copy,
+.student-mentoring-page .mentoring-reminder-limit {
+    color: var(--mentoring-muted);
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.student-mentoring-page .mentoring-person p,
+.student-mentoring-page .mentoring-meta,
+.student-mentoring-page .mentoring-request-date,
+.student-mentoring-page .mentoring-waiting,
+.student-mentoring-page .mentoring-session-list p {
+    margin: 5px 0 0;
+}
+
+.student-mentoring-page .mentoring-email,
+.student-mentoring-page .mentoring-text-link {
+    display: inline-block;
+    margin-top: 6px;
+    color: var(--color-primary);
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+}
+
+.student-mentoring-page .mentoring-status {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 4px 10px;
+    border: 1px solid var(--color-primary);
+    border-radius: 999px;
+    background: var(--color-primary-soft);
+    color: var(--mentoring-text);
+    font-size: 13px;
+    font-weight: 750;
+}
+
+.student-mentoring-page .mentoring-request-date,
+.student-mentoring-page .mentoring-waiting {
+    margin-top: 8px;
+}
+
+.student-mentoring-page .mentoring-request-details {
+    display: grid;
+    gap: 10px;
+    margin: 14px 0;
+}
+
+.student-mentoring-page .mentoring-request-details > div {
+    display: grid;
+    grid-template-columns: minmax(130px, max-content) minmax(0, 1fr);
+    column-gap: 16px;
+    row-gap: 10px;
+    align-items: start;
+}
+
+.student-mentoring-page .mentoring-request-details dt {
+    color: var(--mentoring-muted);
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.student-mentoring-page .mentoring-request-details dd {
+    min-width: 0;
+    margin: 0;
+    color: var(--mentoring-text);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.mentoring-dialog .mentoring-request-details > div {
+    grid-template-columns: minmax(130px, max-content) minmax(0, 1fr);
+    column-gap: 16px;
+}
+
+.student-mentoring-page .mentoring-already-open,
+.student-mentoring-page .mentoring-waiting-note,
+.student-mentoring-page .mentoring-next-session {
+    padding: 10px 12px;
+    border: 1px solid var(--mentoring-border);
+    border-left: 4px solid var(--color-primary);
+    border-radius: 7px;
+    background: var(--mentoring-raised);
+    color: var(--mentoring-text);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.student-mentoring-page .mentoring-waiting-note {
+    margin: 10px 0 0;
+}
+
+.student-mentoring-page .mentoring-update-note {
+    margin-top: 14px;
+    border-top: 1px solid var(--mentoring-border);
+}
+
+.student-mentoring-page .mentoring-update-note summary {
+    width: fit-content;
+    padding: 12px 0 8px;
+    color: var(--color-primary);
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.student-mentoring-page .mentoring-update-note form,
+.student-mentoring-page .mentoring-request-form {
+    display: grid;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.student-mentoring-page .mentoring-update-note label,
+.student-mentoring-page .mentoring-request-form label {
+    color: var(--mentoring-text);
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.student-mentoring-page .mentoring-request-form label span {
+    color: var(--mentoring-muted);
+    font-weight: 400;
+}
+
+.student-mentoring-page .mentoring-update-note textarea,
+.student-mentoring-page .mentoring-request-form textarea,
+.student-mentoring-page .mentoring-request-form select {
+    width: 100%;
+    min-height: 42px;
+    padding: 9px 10px;
+    border: 1px solid var(--mentoring-border);
+    border-radius: 7px;
+    background: var(--mentoring-surface);
+    color: var(--mentoring-text);
+    font: inherit;
+    font-size: 13px;
+}
+
+.student-mentoring-page .mentoring-update-note textarea,
+.student-mentoring-page .mentoring-request-form textarea {
+    min-height: 96px;
+    resize: vertical;
+}
+
+.student-mentoring-page .mentoring-request-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.student-mentoring-page .mentoring-request-actions form,
+.student-mentoring-page .mentoring-dialog-actions form {
+    margin: 0;
+}
+
+.student-mentoring-page .mentoring-request-actions button,
+.student-mentoring-page .mentoring-request-form button,
+.student-mentoring-page .mentoring-update-note button,
+.student-mentoring-page .mentoring-dialog-actions button,
+.student-mentoring-page .mentoring-session-details {
+    min-height: 38px;
+    font-size: 13px;
+}
+
+.student-mentoring-page .mentoring-request-actions button:disabled {
+    cursor: not-allowed;
+    opacity: .65;
+}
+
+.student-mentoring-page .mentoring-reminder-limit {
+    flex-basis: 100%;
+    margin: 0;
+}
+
+.student-mentoring-page .mentoring-text-button {
+    padding: 6px 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-primary);
+    cursor: pointer;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    text-align: left;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.student-mentoring-page .mentoring-session-details {
+    display: block;
+    width: fit-content;
+    min-height: 0;
+    margin-top: 5px;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.student-mentoring-page .mentoring-session-date,
+.student-mentoring-page .mentoring-follow-up-date {
+    margin: 5px 0 0;
+}
+
+.student-mentoring-page .mentoring-session-list {
+    display: grid;
+    gap: 9px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.student-mentoring-page .mentoring-session-list li:not(.mentoring-empty-copy) {
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--mentoring-border);
+    border-radius: 8px;
+    background: var(--mentoring-raised);
+}
+
+.student-mentoring-page .mentoring-session-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--mentoring-text);
+    font-size: 14px;
+}
+
+.student-mentoring-page .mentoring-session-status {
+    color: var(--mentoring-muted);
+    font-size: 13px;
+}
+
+.student-mentoring-page .mentoring-all-empty {
+    margin: 0;
+    padding: 12px;
+    border: 1px dashed var(--mentoring-border);
+    border-radius: 8px;
+}
+
+.mentoring-dialog {
+    width: min(520px, calc(100vw - 28px));
+    max-height: min(80vh, 640px);
+    overflow: auto;
+    padding: 20px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: 0 20px 60px rgb(15 23 42 / 25%);
+}
+
+.mentoring-dialog::backdrop { background: rgb(15 23 42 / 55%); }
+.mentoring-dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.mentoring-dialog-heading h2 { margin: 0; color: var(--color-text); font-size: 20px; }
+.mentoring-dialog > p,
+.mentoring-session-summary p { color: var(--color-text-muted); font-size: 13px; line-height: 1.6; }
+.mentoring-dialog-close { width: 34px; height: 34px; flex: 0 0 34px; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-surface); color: var(--color-text); box-shadow: none; cursor: pointer; font-size: 22px; }
+.mentoring-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.mentoring-session-summary { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--color-border); }
+.mentoring-session-summary h3 { margin: 0; color: var(--color-text); font-size: 15px; }
+.mentoring-session-summary p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mentoring-toast {
+    position: fixed;
+    z-index: 1000;
+    right: 20px;
+    bottom: 20px;
+    max-width: min(420px, calc(100vw - 40px));
+    padding: 12px 16px;
+    border: 1px solid var(--color-border);
+    border-radius: 9px;
+    background: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: 0 10px 32px rgb(15 23 42 / 18%);
+    font-size: 13px;
+}
+
+html[data-role="student"][data-theme="dark"] .mentoring-dialog,
+html[data-role="student"][data-theme="dark"] .mentoring-toast {
+    --color-surface: #1e293b;
+    --color-surface-raised: #273449;
+    --color-text: #f8fafc;
+    --color-text-muted: #cbd5e1;
+    --color-border: #475569;
+}
+
+.student-mentoring-page :is(a, button, summary, select, textarea):focus-visible,
+.mentoring-dialog :is(button):focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 3px;
+}
+
+@media (max-width: 820px) {
+    .student-mentoring-page .mentoring-columns { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 480px) {
+    .student-mentoring-page .mentoring-request-details > div { grid-template-columns: 1fr; gap: 3px; }
+    .mentoring-dialog .mentoring-request-details > div { grid-template-columns: minmax(130px, max-content) minmax(0, 1fr); column-gap: 16px; }
+    .student-mentoring-page .mentoring-request-actions { align-items: flex-start; flex-direction: column; }
+    .student-mentoring-page .mentoring-request-actions form { width: 100%; }
+    .student-mentoring-page .mentoring-request-actions form button { width: 100%; }
+    .mentoring-dialog { padding: 16px; }
+    .mentoring-dialog-actions { justify-content: stretch; }
+    .mentoring-dialog-actions > *,
+    .mentoring-dialog-actions form,
+    .mentoring-dialog-actions form button { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .student-mentoring-page *,
+    .student-mentoring-page *::before,
+    .student-mentoring-page *::after,
+    .mentoring-dialog *,
+    .mentoring-dialog *::before,
+    .mentoring-dialog *::after {
+        scroll-behavior: auto !important;
+        transition-duration: .01ms !important;
+    }
+}

@@ -1,0 +1,299 @@
+{% load static %}
+<div class="risk-analysis-content">
+    {% if risk_analysis.data_quality_notice %}
+    <aside class="risk-quality-banner" role="status" data-risk-quality-banner>
+        <div>
+            <strong>Limited or out-of-date evidence</strong>
+            <p>{% if risk_analysis.status == 'insufficient_data' %}The latest evaluation was computed {{ risk_analysis.data_quality_computed_at_label }} and did not have enough valid recent observations for a score. Earlier scored snapshots are historical only.{% else %}This stored score was computed {{ risk_analysis.data_quality_computed_at_label }}. It uses the last 30 days of records, while your overview cards summarize the current term. Some inputs are sparse or older than 7 days:{% endif %}</p>
+            <ul>
+                {% for factor in risk_analysis.data_quality_factors %}
+                <li>{{ factor.label }}: {{ factor.source_record_count }} source record{{ factor.source_record_count|pluralize }}; latest source {{ factor.latest_source_label }}.</li>
+                {% empty %}
+                <li>Source records may not reflect your recent work.</li>
+                {% endfor %}
+            </ul>
+            <p>The warning does not change your stored score. Ask your mentor to review any missing or unexpected records.</p>
+        </div>
+        <button type="button" class="student-secondary-button" data-dismiss-risk-quality>Dismiss</button>
+    </aside>
+    {% endif %}
+
+    {% if risk_analysis.has_snapshot %}
+    <section class="risk-hero-grid" aria-label="Your current support indicators">
+        <article class="student-detail-panel tracker-gauge-panel risk-hero-card">
+            <div class="student-panel-heading">
+                <div><p class="eyebrow">Your current support indicators</p><h2>Risk indicator</h2></div>
+                <span class="risk-band-pill risk-band-pill--{{ risk_analysis.band }}">{{ risk_analysis.band_label }}</span>
+            </div>
+            {% if risk_analysis.status == 'insufficient_data' %}
+            <p class="student-empty-copy">The latest evaluation on {{ risk_analysis.computed_at_label }} is Insufficient Data. There is not enough valid recent data for a current score; older scores are historical only.</p>
+            {% if risk_analysis.historical_snapshot %}
+            <p>Most recent historical result: {{ risk_analysis.historical_snapshot.band_label }} ({{ risk_analysis.historical_snapshot.score|floatformat:1 }}) scored on {{ risk_analysis.historical_snapshot.score_date|date:'M j, Y' }}. {% if risk_analysis.historical_snapshot.window_start and risk_analysis.historical_snapshot.window_end %}Scoring window: {{ risk_analysis.historical_snapshot.window_start }} to {{ risk_analysis.historical_snapshot.window_end }}.{% else %}Scoring window details were not recorded.{% endif %}</p>
+            {% endif %}
+            {% else %}
+            <div class="tracker-gauge-layout">
+                <svg class="tracker-gauge tracker-gauge--{{ risk_analysis.band }}" viewBox="0 0 120 120"
+                     role="img"
+                     aria-label="Indicator score {{ risk_analysis.score|floatformat:1 }} out of 100. {{ risk_analysis.band_label }}. {{ risk_analysis.band_message }}">
+                    <circle class="tracker-gauge__track" cx="60" cy="60" r="48" pathLength="100"></circle>
+                    <circle class="tracker-gauge__progress" cx="60" cy="60" r="48" pathLength="100"
+                            stroke-dasharray="100" stroke-dashoffset="{{ risk_analysis.gauge_offset }}"></circle>
+                    <text class="tracker-gauge__score" x="60" y="58" text-anchor="middle">{{ risk_analysis.display_score }}</text>
+                    <text class="tracker-gauge__caption" x="60" y="75" text-anchor="middle">out of 100</text>
+                </svg>
+                <div class="risk-hero-copy">
+                    <p class="tracker-gauge-message">{{ risk_analysis.band_message }}</p>
+                    <p class="risk-hero-updated">Updated <time datetime="{{ risk_analysis.computed_at_iso }}">{{ risk_analysis.computed_at_label }}</time></p>
+                    <button class="student-text-link" type="button" data-open-risk-calculation>How is this calculated?</button>
+                    <p class="tracker-gauge-disclaimer">A supportive indicator only, not a grade or ranking. It is not used for disciplinary or eligibility decisions.</p>
+                </div>
+            </div>
+            <div class="tracker-support-actions">
+                <a class="student-primary-button" href="{% url 'student_mentoring' %}">Request mentoring</a>
+                <a class="student-secondary-button" href="{% url 'student_recommendations' %}">See recommended actions</a>
+            </div>
+            {% endif %}
+        </article>
+        <article class="student-detail-panel risk-score-explanation">
+            <p class="eyebrow">A transparent view</p>
+            <h2>How your score is shown</h2>
+            {% if risk_analysis.status == 'insufficient_data' %}
+            <p>The current evaluation is insufficient. No older score is presented as current.</p>
+            {% else %}
+            <p>The official score and factor points below come directly from your latest stored scoring result. This page does not recalculate them.</p>
+            <p class="risk-contribution-sum">{{ risk_analysis.contribution_total_label }} contribution points</p>
+            <p>{{ risk_analysis.contribution_note }}</p>
+            {% endif %}
+            <span class="risk-indicator-note">Low, Moderate and High are supportive indicators, never comparisons with other students.</span>
+            <p class="risk-indicator-note">
+                Factor coverage: {{ risk_analysis.coverage_summary.available_factor_count }}/{{ risk_analysis.coverage_summary.enabled_factor_count }} enabled factors;
+                {{ risk_analysis.coverage_summary.configured_weight_coverage_label }} configured weight available.
+                Minimum required: {{ risk_analysis.coverage_summary.minimum_factor_count }} factors and
+                {{ risk_analysis.coverage_summary.minimum_weight_coverage_label }} configured weight.
+            </p>
+        </article>
+    </section>
+
+    <section class="student-detail-panel risk-factors-panel" aria-labelledby="risk-factors-title">
+        <div class="student-panel-heading">
+            <div><p class="eyebrow">What influenced the indicator</p><h2 id="risk-factors-title">Contributing factors</h2></div>
+            <span class="student-record-count">{{ risk_analysis.factors|length }} factor{{ risk_analysis.factors|length|pluralize }}</span>
+        </div>
+        <p class="risk-section-intro">Contribution points show how much each area influenced the score. Observed percentages are recorded results for that area.</p>
+        {% if risk_analysis.factors %}
+        <div class="risk-stack-bar" role="img" aria-label="Stacked contribution bar. {{ risk_analysis.contribution_note }}">
+            {% for factor in risk_analysis.factors %}
+            <span class="risk-stack-segment risk-factor--{{ factor.class_name }}"
+                  style="width: {{ factor.share }}%" title="{{ factor.label }}: {{ factor.points_label }} points"
+                  aria-hidden="true"></span>
+            {% endfor %}
+        </div>
+        <ul class="risk-factor-legend" aria-label="Contribution legend">
+            {% for factor in risk_analysis.factors %}
+            <li><span class="risk-factor-swatch risk-factor--{{ factor.class_name }}" aria-hidden="true"></span>
+                <span>{{ factor.label }} · {{ factor.points_label }} points</span></li>
+            {% endfor %}
+        </ul>
+
+        <div class="risk-factor-list">
+            {% for factor in risk_analysis.factors %}
+            <article class="risk-factor-row risk-factor--{{ factor.class_name }}">
+                <details class="risk-factor-details">
+                    <summary class="risk-factor-summary">
+                        <span class="risk-factor-title">
+                            <strong>{{ factor.label }}</strong>
+                            {% if factor.largest %}<span class="risk-largest-tag">Largest influence</span>{% endif %}
+                        </span>
+                        <strong class="risk-factor-points">{{ factor.points_label }} points</strong>
+                        <span class="risk-factor-progress" role="progressbar"
+                              aria-label="{{ factor.label }} share of contribution points"
+                              aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ factor.share }}">
+                            <span style="width: {{ factor.progress }}%"></span>
+                        </span>
+                        <span class="risk-factor-observed">Observed {{ factor.observed_label }}% · {{ factor.source_record_count }} source records</span>
+                        <span class="risk-factor-sentence">{{ factor.sentence }}</span>
+                    </summary>
+                    <div class="risk-factor-expanded">
+                        <span>{{ factor.source_record_count }} source records were included in the stored score.</span>
+                        <span>Configured model weight: {{ factor.configured_weight_label }}; effective normalized weight: {{ factor.effective_weight_label }}.</span>
+                        <span>Latest source date: {{ factor.latest_source_label }}.</span>
+                    </div>
+                </details>
+                {% if factor.url_name %}<a class="student-text-link risk-factor-link" href="{% url factor.url_name %}">View details</a>{% endif %}
+            </article>
+            {% empty %}
+            <p class="student-empty-copy">No explainable factors are available in this stored result.</p>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="student-empty-copy">No explainable factors are available in this stored result.</p>
+        {% endif %}
+    </section>
+
+    <section class="student-detail-panel risk-baseline-panel" aria-labelledby="risk-baseline-title">
+        <div class="student-panel-heading">
+            <div><p class="eyebrow">Your own recent pattern</p><h2 id="risk-baseline-title">Change from your personal baseline</h2></div>
+        </div>
+        {% if risk_analysis.baseline_chart.items %}
+        <div class="risk-chart-scroll">
+            <svg class="risk-baseline-chart" viewBox="0 0 {{ risk_analysis.baseline_chart.width }} {{ risk_analysis.baseline_chart.height }}"
+                 role="img" aria-labelledby="risk-baseline-svg-title risk-baseline-svg-description">
+                <title id="risk-baseline-svg-title">Change from your personal baseline</title>
+                <desc id="risk-baseline-svg-description">{{ risk_analysis.baseline_chart.summary }}</desc>
+                <text class="risk-chart-axis-label" x="{{ risk_analysis.baseline_chart.axis_x }}" y="17" text-anchor="middle">No change</text>
+                <text class="risk-chart-axis-label" x="220" y="17" text-anchor="start">{{ risk_analysis.baseline_chart.left_label }}</text>
+                <text class="risk-chart-axis-label" x="720" y="17" text-anchor="end">{{ risk_analysis.baseline_chart.right_label }}</text>
+                <line class="risk-baseline-axis" x1="{{ risk_analysis.baseline_chart.axis_x }}" x2="{{ risk_analysis.baseline_chart.axis_x }}"
+                      y1="24" y2="{{ risk_analysis.baseline_chart.axis_bottom_y }}"></line>
+                {% for item in risk_analysis.baseline_chart.items %}
+                <text class="risk-baseline-factor-label" x="16" y="{{ item.y|add:'4' }}">{{ item.label }}</text>
+                {% if item.bar_direction == 'right' or item.bar_direction == 'left' %}
+                <rect class="risk-baseline-bar risk-baseline-bar--{{ item.risk_direction }}"
+                      x="{{ item.bar_x }}" y="{{ item.y|add:'-9' }}" width="{{ item.bar_width }}" height="18" rx="4"></rect>
+                {% elif item.bar_direction == 'zero' %}
+                <circle class="risk-baseline-zero" cx="{{ risk_analysis.baseline_chart.axis_x }}" cy="{{ item.y }}" r="5"></circle>
+                {% endif %}
+                <text class="risk-baseline-direction risk-baseline-direction--{{ item.risk_direction }}"
+                      x="742" y="{{ item.y|add:'4' }}">
+                    {% if item.risk_direction == 'increase' %}↑{% elif item.risk_direction == 'decrease' %}↓{% elif item.risk_direction == 'unchanged' %}→{% else %}?{% endif %}
+                    {{ item.direction_label }} · {{ item.change_label }}
+                </text>
+                {% endfor %}
+            </svg>
+        </div>
+        <p class="risk-chart-summary">{{ risk_analysis.baseline_chart.summary }}</p>
+        {% else %}
+        <p class="student-empty-copy">No meaningful changes from your available personal baseline were detected.</p>
+        {% endif %}
+    </section>
+
+    <section class="student-detail-panel risk-history-panel" aria-labelledby="risk-history-title">
+        <div class="student-panel-heading">
+            <div><p class="eyebrow">Your stored results</p><h2 id="risk-history-title">Trend over time</h2></div>
+            {% if risk_analysis.history_chart.available %}<span class="student-record-count">Up to 12 snapshots</span>{% endif %}
+        </div>
+        {% if risk_analysis.history_chart.available %}
+        <div class="risk-chart-scroll">
+            <svg class="risk-history-chart" viewBox="0 0 {{ risk_analysis.history_chart.width }} {{ risk_analysis.history_chart.height }}"
+                 role="img" aria-labelledby="risk-history-svg-title risk-history-svg-description">
+                <title id="risk-history-svg-title">Your risk indicator over time</title>
+                <desc id="risk-history-svg-description">{{ risk_analysis.history_chart.summary }}</desc>
+                <rect class="risk-history-zone risk-history-zone--high" x="{{ risk_analysis.history_chart.left }}"
+                      y="{{ risk_analysis.history_chart.top }}" width="{{ risk_analysis.history_chart.plot_width }}"
+                      height="{{ risk_analysis.history_chart.high_zone_height }}"></rect>
+                <rect class="risk-history-zone risk-history-zone--moderate" x="{{ risk_analysis.history_chart.left }}"
+                      y="{{ risk_analysis.history_chart.high_zone_y }}" width="{{ risk_analysis.history_chart.plot_width }}"
+                      height="{{ risk_analysis.history_chart.moderate_zone_height }}"></rect>
+                <rect class="risk-history-zone risk-history-zone--low" x="{{ risk_analysis.history_chart.left }}"
+                      y="{{ risk_analysis.history_chart.low_zone_y }}" width="{{ risk_analysis.history_chart.plot_width }}"
+                      height="{{ risk_analysis.history_chart.low_zone_height }}"></rect>
+                {% for tick in risk_analysis.history_chart.ticks %}
+                <line class="risk-history-grid" x1="{{ risk_analysis.history_chart.left }}" x2="{{ risk_analysis.history_chart.right }}"
+                      y1="{{ tick.y }}" y2="{{ tick.y }}"></line>
+                <text class="risk-chart-axis-label" x="{{ risk_analysis.history_chart.axis_label_x }}" y="{{ tick.y|add:'4' }}" text-anchor="end">{{ tick.value }}</text>
+                {% endfor %}
+                <path class="risk-history-line" d="{{ risk_analysis.history_chart.path }}"></path>
+                {% for point in risk_analysis.history_chart.points %}
+                <g class="risk-history-point" tabindex="0" role="img" aria-label="{{ point.aria_label }}">
+                    <title>{{ point.aria_label }}</title>
+                    <circle class="risk-history-point__dot risk-history-point__dot--{{ point.band }}"
+                            cx="{{ point.x }}" cy="{{ point.y }}" r="5"></circle>
+                </g>
+                {% if point.show_label %}<text class="risk-chart-axis-label" x="{{ point.x }}" y="{{ risk_analysis.history_chart.date_label_y }}" text-anchor="middle">{{ point.date_label }}</text>{% endif %}
+                {% endfor %}
+                <text class="risk-history-zone-label risk-history-zone-label--high" x="{{ risk_analysis.history_chart.zone_right_label_x }}" y="{{ risk_analysis.history_chart.top|add:'14' }}" text-anchor="end">High</text>
+                <text class="risk-history-zone-label risk-history-zone-label--moderate" x="{{ risk_analysis.history_chart.zone_right_label_x }}" y="{{ risk_analysis.history_chart.high_zone_y|add:'14' }}" text-anchor="end">Moderate</text>
+                <text class="risk-history-zone-label risk-history-zone-label--low" x="{{ risk_analysis.history_chart.zone_right_label_x }}" y="{{ risk_analysis.history_chart.low_zone_y|add:'14' }}" text-anchor="end">Low</text>
+            </svg>
+        </div>
+        <p class="risk-chart-summary">{{ risk_analysis.history_chart.summary }}</p>
+        {% else %}
+        <p class="student-empty-copy">Your trend will appear after a few more weekly updates.</p>
+        {% endif %}
+    </section>
+
+    <section class="student-detail-panel risk-help-panel" aria-labelledby="risk-help-title">
+        <div class="student-panel-heading">
+            <div><p class="eyebrow">Support, not judgement</p><h2 id="risk-help-title">What would help most</h2></div>
+        </div>
+        {% if risk_analysis.suggestions %}
+        <div class="tracker-insights-grid risk-suggestions">
+            {% for suggestion in risk_analysis.suggestions %}
+            <article class="tracker-insight-card{% if forloop.first %} tracker-insight-card--focus{% else %} tracker-insight-card--positive{% endif %}">
+                <h3>{{ suggestion.factor }}</h3><p>{{ suggestion.text }}</p>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="student-empty-copy">Your support team can help review the records that are available.</p>
+        {% endif %}
+        <div class="risk-review-request">
+            <div>
+                <p>If your records look wrong, ask for a data review.</p>
+                {% if student.mentor %}<small>Your assigned mentor will receive the request in their inbox.</small>
+                {% else %}<small>Your request will be saved; no mentor is currently assigned to receive an inbox message.</small>{% endif %}
+            </div>
+            {% if can_request_review %}
+            <form method="post" action="{{ review_endpoint }}" class="risk-review-form" data-risk-review-form>
+                {% csrf_token %}
+                <label for="risk-review-factor">Area to review</label>
+                <select id="risk-review-factor" name="factor" required>
+                    {% for factor_value, factor_label in review_factor_choices %}
+                    <option value="{{ factor_value }}"{% if factor_value in pending_review_factors %} disabled{% endif %}>
+                        {{ factor_label }}{% if factor_value in pending_review_factors %} (request pending){% endif %}
+                    </option>
+                    {% endfor %}
+                </select>
+                <label for="risk-review-message">What looks incorrect or missing?</label>
+                <textarea id="risk-review-message" name="message" maxlength="500" rows="3" required></textarea>
+                <button class="student-primary-button" type="submit">Request data review</button>
+            </form>
+            {% else %}
+            <p class="student-empty-copy">You already have a pending data review request for each area.</p>
+            {% endif %}
+        </div>
+    </section>
+    {% else %}
+    <section class="student-detail-panel risk-empty-panel">
+        <p class="eyebrow">Your current support indicators</p>
+        <h2>Not enough recorded information yet</h2>
+        <p class="student-empty-copy">A support indicator will appear after sufficient academic records are available. This page never estimates a score from incomplete data.</p>
+    </section>
+    <section class="student-detail-panel risk-help-panel" aria-labelledby="risk-help-title">
+        <div class="student-panel-heading"><h2 id="risk-help-title">What would help most</h2></div>
+        <p class="student-empty-copy">If your records look wrong, ask your support team about a data review.</p>
+        {% if can_request_review %}
+        <form method="post" action="{{ review_endpoint }}" class="risk-review-form" data-risk-review-form>
+            {% csrf_token %}
+            <label for="risk-review-factor">Area to review</label>
+            <select id="risk-review-factor" name="factor" required>
+                {% for factor_value, factor_label in review_factor_choices %}
+                <option value="{{ factor_value }}"{% if factor_value in pending_review_factors %} disabled{% endif %}>
+                    {{ factor_label }}{% if factor_value in pending_review_factors %} (request pending){% endif %}
+                </option>
+                {% endfor %}
+            </select>
+            <label for="risk-review-message">What looks incorrect or missing?</label>
+            <textarea id="risk-review-message" name="message" maxlength="500" rows="3" required></textarea>
+            <button class="student-primary-button" type="submit">Request data review</button>
+        </form>
+        {% else %}
+        <p class="student-empty-copy">You already have a pending data review request for each area.</p>
+        {% endif %}
+    </section>
+    {% endif %}
+</div>
+
+<dialog class="tracker-dialog risk-calculation-dialog" id="risk-calculation-dialog" aria-labelledby="risk-calculation-title">
+    <div class="tracker-dialog__header">
+        <div><p class="eyebrow">About this indicator</p><h2 id="risk-calculation-title">How is this calculated?</h2></div>
+        <button class="tracker-dialog__close" type="button" data-close-risk-dialog aria-label="Close calculation details">×</button>
+    </div>
+    <p>The score combines four areas: attendance, assessments, assignments, and LMS activity.</p>
+    <p>Contribution points show how much each area influenced the stored score. The observed percentage is the recorded result for that area.</p>
+    <p>This indicator is intended to guide supportive mentoring only. It is not a grade, ranking, disciplinary decision, or eligibility decision.</p>
+</dialog>
+<div class="tracker-toast" data-risk-toast role="status" aria-live="polite" aria-atomic="true" hidden></div>
+
+{{ risk_analysis_config|json_script:"risk-analysis-data" }}
+<script defer src="{% static 'riskapp/js/risk_analysis.js' %}?v=1"></script>

@@ -1,0 +1,241 @@
+{% load static %}
+<div class="my-progress-page">
+    {% if progress_data.summary.stale %}
+    <aside class="my-progress-notice" data-progress-notice role="status">
+        <p>Your latest update is from {{ progress_data.summary.updated_label }}. It may not reflect your recent work.</p>
+        <button type="button" class="my-progress-notice__dismiss" data-dismiss-notice aria-label="Dismiss update notice">Dismiss</button>
+    </aside>
+    {% endif %}
+
+    <section class="my-progress-summary" aria-label="Progress summary">
+        <article class="student-detail-panel my-progress-hero">
+            <div class="student-panel-heading">
+                <div><p class="eyebrow">Latest stored indicator</p><h2>Your progress</h2></div>
+                {% if progress_data.summary.has_snapshot %}
+                <time datetime="{{ progress_data.summary.updated_iso }}">{{ progress_data.summary.updated_label }}</time>
+                {% endif %}
+            </div>
+            {% if progress_data.summary.has_snapshot %}
+            {% if progress_data.summary.status == 'insufficient_data' %}
+            <div class="my-progress-hero__body">
+                <div class="my-progress-hero__copy">
+                    <span class="my-progress-band my-progress-band--insufficient_data">Insufficient Data</span>
+                    <p>There is not enough valid recent data for a current score. Earlier scored snapshots remain historical only.</p>
+                    <span class="my-progress-updated">Evaluated {{ progress_data.summary.updated_label }}</span>
+                </div>
+            </div>
+            {% else %}
+            <div class="my-progress-hero__body">
+                <svg class="my-progress-gauge" viewBox="0 0 120 120" role="img"
+                     aria-label="{% if progress_data.summary.status == 'insufficient_data' %}Current evaluation is Insufficient Data{% else %}Indicator score {{ progress_data.summary.score|floatformat:1 }} out of 100, stored band {{ progress_data.summary.band_label }}{% endif %}">
+                    <circle class="my-progress-gauge__track" cx="60" cy="60" r="44"></circle>
+                    <circle class="my-progress-gauge__value my-progress-gauge__value--{{ progress_data.summary.band }}"
+                            cx="60" cy="60" r="44" stroke-dasharray="276.46"
+                            stroke-dashoffset="{{ progress_data.summary.gauge_offset }}"></circle>
+                    <text class="my-progress-gauge__score" x="60" y="58">{{ progress_data.summary.score|floatformat:1 }}</text>
+                    <text class="my-progress-gauge__caption" x="60" y="76">/ 100</text>
+                </svg>
+                <div class="my-progress-hero__copy">
+                    <span class="my-progress-band my-progress-band--{{ progress_data.summary.band }}">{{ progress_data.summary.band_label }}</span>
+                    <p>{{ progress_data.summary.band_message }}</p>
+                    <span class="my-progress-updated">Updated {{ progress_data.summary.updated_label }}</span>
+                </div>
+                {% endif %}
+            </div>
+            {% else %}
+            <p class="student-empty-copy">No updates yet. Your first indicator will appear after your records are processed.</p>
+            {% endif %}
+        </article>
+        <div class="my-progress-kpis" aria-label="Progress measures">
+            <article class="tracker-kpi">
+                <span>Change since previous update</span>
+                <strong>{% if progress_data.summary.change != None %}{{ progress_data.summary.change|floatformat:1 }}{% else %}—{% endif %}</strong>
+                <small>{{ progress_data.summary.change_text }}</small>
+            </article>
+            <article class="tracker-kpi">
+                <span>Change over the last 30 days</span>
+                <strong>{% if progress_data.summary.thirty_day_change != None %}{{ progress_data.summary.thirty_day_change|floatformat:1 }}{% else %}—{% endif %}</strong>
+                <small>{{ progress_data.summary.thirty_day_change_text }}</small>
+            </article>
+            <article class="tracker-kpi">
+                <span>Support check-ins</span>
+                <strong>{{ progress_data.summary.checkin_count_30d }}</strong>
+                <small>In the last 30 days</small>
+            </article>
+            <article class="tracker-kpi">
+                <span>Days since last check-in</span>
+                <strong>{% if progress_data.summary.days_since_checkin != None %}{{ progress_data.summary.days_since_checkin }}{% else %}—{% endif %}</strong>
+                <small>{% if progress_data.summary.days_since_checkin != None %}Based on your latest recorded check-in{% else %}No check-ins recorded yet{% endif %}</small>
+            </article>
+        </div>
+    </section>
+
+    <section class="student-detail-panel my-progress-trend" aria-labelledby="my-progress-trend-title">
+        <div class="student-panel-heading">
+            <div><p class="eyebrow">Your own history</p><h2 id="my-progress-trend-title">Indicator trend</h2></div>
+            <span class="student-record-count">Latest {{ progress_data.summary.trend_chart.count }} updates</span>
+        </div>
+        {% if progress_data.summary.trend_chart.available %}
+        <div class="my-progress-chart-scroll">
+            <svg class="my-progress-chart" viewBox="0 0 900 260" role="img"
+                 aria-label="Your indicator trend over your latest recorded updates">
+                {% for zone in progress_data.summary.trend_chart.zones %}
+                <rect class="my-progress-chart__zone my-progress-chart__zone--{{ zone.class_name }}"
+                      x="64" y="{{ zone.y }}" width="812" height="{{ zone.height }}"></rect>
+                {% endfor %}
+                {% for tick in progress_data.summary.trend_chart.axis_ticks %}
+                <line class="my-progress-chart__grid" x1="64" y1="{{ tick.y }}" x2="876" y2="{{ tick.y }}"></line>
+                <text class="my-progress-chart__tick" x="55" y="{{ tick.y|add:'4' }}" text-anchor="end">{{ tick.score }}</text>
+                {% endfor %}
+                <line class="my-progress-chart__axis" x1="64" y1="208" x2="876" y2="208"></line>
+                <line class="my-progress-chart__axis" x1="64" y1="24" x2="64" y2="208"></line>
+                <polyline class="my-progress-chart__line" points="{{ progress_data.summary.trend_chart.path }}"></polyline>
+                {% for point in progress_data.summary.trend_chart.points %}
+                <circle class="my-progress-chart__point" cx="{{ point.x }}" cy="{{ point.y }}" r="5"
+                        tabindex="0" role="img"
+                        aria-label="{{ point.date_label }}: {{ point.score_label }}, {{ point.band_label }}{% if point.support_marker %}, support check-in recorded{% endif %}">
+                    <title>{{ point.date_label }}: {{ point.score_label }}, {{ point.band_label }}</title>
+                </circle>
+                {% if point.support_marker %}
+                <rect class="my-progress-chart__support-marker" x="{{ point.x|add:'-4' }}" y="{{ point.y|add:'-4' }}" width="8" height="8" transform="rotate(45 {{ point.x }} {{ point.y }})" aria-hidden="true"></rect>
+                {% endif %}
+                {% endfor %}
+                {% for point in progress_data.summary.trend_chart.points %}
+                {% if forloop.first or forloop.last or forloop.counter0|divisibleby:3 %}
+                <text class="my-progress-chart__date" x="{{ point.x }}" y="232" text-anchor="middle">{{ point.date_label }}</text>
+                {% endif %}
+                {% endfor %}
+                <text class="my-progress-chart__axis-label" x="19" y="120" transform="rotate(-90 19 120)">Indicator score</text>
+                <text class="my-progress-chart__zone-label" x="72" y="202">Low</text>
+                <text class="my-progress-chart__zone-label" x="72" y="146">Moderate</text>
+                <text class="my-progress-chart__zone-label" x="72" y="45">High</text>
+            </svg>
+        </div>
+        <p class="my-progress-chart-alt">{{ progress_data.summary.trend_chart.alternative }}</p>
+        <p class="my-progress-chart-note">Shaded zones use the portal display ranges. Point labels show each snapshot's stored band. Diamond markers indicate a support check-in date.</p>
+        {% else %}
+        <p class="student-empty-copy">{% if progress_data.summary.trend_chart.count %}Your trend will appear after a few more updates.{% else %}No updates yet. Your first indicator will appear after your records are processed.{% endif %}</p>
+        {% endif %}
+    </section>
+
+    <section class="student-detail-panel my-progress-history" aria-labelledby="my-progress-history-title">
+        <div class="student-panel-heading">
+            <div><p class="eyebrow">Recorded updates</p><h2 id="my-progress-history-title">Academic progress</h2></div>
+            <span class="student-record-count">{{ history_record_count }} update{{ history_record_count|pluralize }}</span>
+        </div>
+        <nav class="tracker-filter-list my-progress-range-chips" aria-label="Filter indicator history by date range">
+            {% for key, label, url in history_ranges %}
+            <a class="tracker-filter-chip{% if history_range == key %} is-active{% endif %}" href="{{ url }}" {% if history_range == key %}aria-current="true"{% endif %}>{{ label }}</a>
+            {% endfor %}
+        </nav>
+        {% if history_page.object_list %}
+        <div class="student-table-wrap my-progress-table-wrap">
+            <table>
+                <thead><tr>
+                    <th scope="col" aria-sort="{% if history_sort == 'date' %}descending{% elif history_sort == 'date_asc' %}ascending{% else %}none{% endif %}"><a href="{{ sort_urls.date }}">Recorded <svg class="my-progress-sort-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5 2v12m-3-3 3 3 3-3M11 14V2m-3 3 3-3 3 3"/></svg></a></th>
+                    <th scope="col" aria-sort="{% if history_sort == 'band' %}descending{% elif history_sort == 'band_asc' %}ascending{% else %}none{% endif %}"><a href="{{ sort_urls.band }}">Support signal <svg class="my-progress-sort-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5 2v12m-3-3 3 3 3-3M11 14V2m-3 3 3-3 3 3"/></svg></a></th>
+                    <th scope="col" aria-sort="{% if history_sort == 'score' %}descending{% elif history_sort == 'score_asc' %}ascending{% else %}none{% endif %}"><a href="{{ sort_urls.score }}">Indicator score <svg class="my-progress-sort-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5 2v12m-3-3 3 3 3-3M11 14V2m-3 3 3-3 3 3"/></svg></a></th>
+                    <th scope="col">Scoring window</th>
+                    <th scope="col" aria-sort="{% if history_sort == 'model' %}ascending{% elif history_sort == 'model_desc' %}descending{% else %}none{% endif %}"><a href="{{ sort_urls.model }}">Model <svg class="my-progress-sort-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5 2v12m-3-3 3 3 3-3M11 14V2m-3 3 3-3 3 3"/></svg></a></th>
+                    <th scope="col" aria-sort="{% if history_sort == 'change' %}descending{% elif history_sort == 'change_asc' %}ascending{% else %}none{% endif %}"><a href="{{ sort_urls.change }}">Change <svg class="my-progress-sort-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5 2v12m-3-3 3 3 3-3M11 14V2m-3 3 3-3 3 3"/></svg></a></th>
+                </tr></thead>
+                <tbody>
+                {% for item in history_page %}
+                    <tr class="my-progress-history-row" tabindex="0" aria-label="Open indicator details for {{ item.recorded_date|date:'M j, Y' }}, {{ item.band_label }}{% if item.score != None %}, score {{ item.score|floatformat:1 }}{% endif %}"
+                        data-snapshot-detail="{{ detail_urls.snapshot_base }}{{ item.id }}/">
+                        <td>{{ item.recorded_date|date:'M j, Y' }}</td>
+                        <td><span class="my-progress-band my-progress-band--{{ item.band }}">{{ item.band_label }}</span></td>
+                        <td>{% if item.score != None %}{{ item.score|floatformat:1 }}{% else %}—{% endif %}</td>
+                        <td>{% if item.window_start and item.window_end %}{{ item.window_start }} to {{ item.window_end }}{% else %}Not recorded{% endif %}</td>
+                        <td><span class="my-progress-model-label">Indicator model version</span> {{ item.model_version }}</td>
+                        <td>{{ item.change_text }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page_previous_url or page_next_url %}
+        <nav class="my-progress-pagination" aria-label="Indicator history pages">
+            {% if page_previous_url %}<a class="student-secondary-button" href="{{ page_previous_url }}">Previous</a>{% endif %}
+            <span>Page {{ history_page.number }} of {{ history_page.paginator.num_pages }}</span>
+            {% if page_next_url %}<a class="student-secondary-button" href="{{ page_next_url }}">Next</a>{% endif %}
+        </nav>
+        {% endif %}
+        {% elif progress_data.history_groups %}
+        <p class="student-empty-copy">No updates in this date range. Choose All to view your history.</p>
+        {% else %}
+        <p class="student-empty-copy">No updates yet. Your first indicator will appear after your records are processed.</p>
+        {% endif %}
+    </section>
+
+    <section class="student-detail-panel my-progress-support" aria-labelledby="my-progress-support-title">
+        <div class="student-panel-heading">
+            <div><p class="eyebrow">Your support history</p><h2 id="my-progress-support-title">Support activity</h2></div>
+            <a class="student-secondary-button" href="{% url 'student_mentoring' %}">Request mentoring</a>
+        </div>
+        <nav class="tracker-filter-list my-progress-type-chips" aria-label="Filter support activity">
+            {% for key, label, url in timeline_filters %}
+            <a class="tracker-filter-chip{% if timeline_type == key %} is-active{% endif %}" href="{{ url }}" {% if timeline_type == key %}aria-current="true"{% endif %}>{{ label }}</a>
+            {% endfor %}
+        </nav>
+        {% if timeline_months %}
+        <div class="my-progress-timeline" data-timeline>
+            {% for month in timeline_months %}
+            <section class="my-progress-month" data-timeline-month aria-labelledby="timeline-month-{{ forloop.counter }}">
+                <h3 id="timeline-month-{{ forloop.counter }}">{{ month.label }}</h3>
+                <ol>
+                    {% for item in month.items %}
+                    <li class="my-progress-timeline-item" data-timeline-item data-detail-url="{{ detail_urls.intervention_base }}{{ item.id }}/">
+                        <span class="my-progress-timeline-item__dot" aria-hidden="true"></span>
+                        <button class="my-progress-timeline-item__open" type="button" data-intervention-detail="{{ detail_urls.intervention_base }}{{ item.id }}/"
+                                aria-label="View {{ item.type_label }} details, {{ item.date_label }}">
+                            <span class="my-progress-timeline-item__heading"><strong>{{ item.type_label }}</strong><time datetime="{{ item.date|date:'Y-m-d' }}">{{ item.date_label }}</time></span>
+                            {% if item.status %}<span class="my-progress-status">{{ item.status }}</span>{% endif %}
+                            {% if item.mentor_first_name %}<span class="my-progress-mentor">With {{ item.mentor_first_name }}</span>{% endif %}
+                            {% if item.note %}<span class="my-progress-timeline-item__note">{{ item.note }}</span>{% else %}<span class="my-progress-timeline-item__note">No note was recorded.</span>{% endif %}
+                        </button>
+                    </li>
+                    {% endfor %}
+                </ol>
+            </section>
+            {% endfor %}
+        </div>
+        <button type="button" class="student-secondary-button my-progress-show-more" data-show-more hidden>Show more</button>
+        {% elif progress_data.checkins %}
+        <p class="student-empty-copy">No check-ins match this filter. Choose All to see your full support history.</p>
+        {% else %}
+        <div class="my-progress-empty-checkins">
+            <p class="student-empty-copy">No check-ins yet. You can request mentoring any time.</p>
+            <a class="student-primary-button" href="{% url 'student_mentoring' %}">Request mentoring</a>
+        </div>
+        {% endif %}
+    </section>
+
+    <section class="student-detail-panel my-progress-insights" aria-labelledby="my-progress-insights-title">
+        <div class="student-panel-heading">
+            <div><p class="eyebrow">Supportive context</p><h2 id="my-progress-insights-title">What this shows</h2></div>
+        </div>
+        <div class="my-progress-insight-grid">
+            {% for insight in progress_data.summary.insights %}
+            <article class="my-progress-insight my-progress-insight--{{ insight.kind }}"><p>{{ insight.text }}</p></article>
+            {% empty %}
+            <article class="my-progress-insight my-progress-insight--support"><p>Your history will help show how your indicators change over time.</p></article>
+            {% endfor %}
+        </div>
+        <div class="my-progress-insight-actions">
+            <a class="student-primary-button" href="{% url 'student_mentoring' %}">Request mentoring</a>
+            <a class="student-secondary-button" href="{% url 'student_recommendations' %}">See recommended actions</a>
+        </div>
+    </section>
+</div>
+
+<dialog class="tracker-dialog my-progress-dialog" data-progress-dialog aria-labelledby="my-progress-dialog-title">
+    <div class="tracker-dialog__header">
+        <div><p class="eyebrow">Your record</p><h2 id="my-progress-dialog-title">Progress details</h2></div>
+        <button class="tracker-dialog__close" type="button" data-dialog-close aria-label="Close details">×</button>
+    </div>
+    <div class="my-progress-dialog__body" data-dialog-body></div>
+</dialog>
+<div class="tracker-toast my-progress-toast" role="status" aria-live="polite" aria-atomic="true" hidden data-progress-toast></div>
+{{ progress_data.summary.trend_chart|json_script:"my-progress-data" }}
+<script defer src="{% static 'riskapp/js/my_progress.js' %}?v=2"></script>

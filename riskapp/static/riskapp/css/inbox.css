@@ -111,7 +111,8 @@
 }
 
 .inbox-row__preview,
-.inbox-row__meta {
+.inbox-row__meta,
+.inbox-row__meeting-time {
     overflow: hidden;
     color: var(--color-text-muted);
     font-size: 12px;
@@ -142,6 +143,19 @@
     margin-top: 20px;
     overflow-wrap: anywhere;
     color: var(--color-text);
+}
+
+.inbox-meeting-details {
+    margin-top: 16px;
+    padding: 12px 14px;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: var(--color-surface-raised);
+}
+
+.inbox-meeting-details p {
+    margin: 4px 0;
+    overflow-wrap: anywhere;
 }
 
 .inbox-detail__actions {

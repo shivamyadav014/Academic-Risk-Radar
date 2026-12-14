@@ -125,6 +125,7 @@ class AssignmentSubmission(models.Model):
 
     class Meta:
         db_table = 'riskapp_assignmentsubmission'
+        indexes = [models.Index(fields=['student', 'due_date'], name='assign_student_due_idx')]
         constraints = [
             models.UniqueConstraint(
                 fields=['student', 'course', 'assignment_name'],
@@ -152,6 +153,7 @@ class LmsActivity(models.Model):
 
     class Meta:
         db_table = 'riskapp_lmsactivity'
+        indexes = [models.Index(fields=['student', 'activity_date'], name='lms_student_date_idx')]
         constraints = [
             models.UniqueConstraint(fields=['student', 'course', 'activity_date'], name='unique_lms_activity_day'),
             models.CheckConstraint(

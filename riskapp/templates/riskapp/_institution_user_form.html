@@ -1,11 +1,61 @@
 {% csrf_token %}
-{% for field in form %}
-<label>
-    {{ field.label }}
-    {{ field }}
-    {% if field.help_text %}<span class="muted">{{ field.help_text }}</span>{% endif %}
-    {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
-</label>
-{% endfor %}
+<fieldset class="admin-user-form__section">
+    <legend>Account details</legend>
+    <p class="admin-user-form__hint">Create the login and choose the account's role.</p>
+    <div class="admin-user-form__grid">
+        {% for field in form %}
+        {% if field.name == 'username' or field.name == 'email' or field.name == 'first_name' or field.name == 'last_name' or field.name == 'role' or field.name == 'department' or field.name == 'password' or field.name == 'is_active' %}
+        <label class="admin-user-form__field{% if field.name == 'is_active' %} admin-user-form__field--check{% endif %}">
+            {{ field.label }}
+            {{ field }}
+            {% if field.help_text %}<span class="admin-user-form__hint">{{ field.help_text }}</span>{% endif %}
+            {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+        </label>
+        {% endif %}
+        {% endfor %}
+    </div>
+</fieldset>
+
+{% if form.student %}
+<fieldset class="admin-user-form__section" data-student-profile>
+    <legend>Student profile</legend>
+    <p class="admin-user-form__hint">Link an unassigned profile or create a student profile and login together.</p>
+    {% if form.student_profile_action %}
+    <label class="admin-user-form__field admin-user-form__field--narrow">
+        {{ form.student_profile_action.label }}
+        {{ form.student_profile_action }}
+        {% for error in form.student_profile_action.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+    </label>
+    <div class="admin-user-form__grid" data-existing-student-fields>
+        <label class="admin-user-form__field admin-user-form__field--full">
+            {{ form.student.label }}
+            {{ form.student }}
+            {% for error in form.student.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+        </label>
+    </div>
+    <div class="admin-user-form__grid" data-new-student-fields>
+        {% for field in form %}
+        {% if field.name == 'student_name' or field.name == 'student_id' or field.name == 'programme' or field.name == 'year' or field.name == 'primary_mentor' %}
+        <label class="admin-user-form__field{% if field.name == 'primary_mentor' %} admin-user-form__field--full{% endif %}">
+            {{ field.label }}
+            {{ field }}
+            {% if field.help_text %}<span class="admin-user-form__hint">{{ field.help_text }}</span>{% endif %}
+            {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+        </label>
+        {% endif %}
+        {% endfor %}
+    </div>
+    {% else %}
+    <label class="admin-user-form__field">
+        {{ form.student.label }}
+        {{ form.student }}
+        {% for error in form.student.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+    </label>
+    {% endif %}
+</fieldset>
+{% endif %}
+
 {% for error in form.non_field_errors %}<p class="field-error">{{ error }}</p>{% endfor %}
-<button type="submit">Save account</button>
+<div class="admin-user-form__actions">
+    <button class="button" type="submit">{% if form.student_profile_action %}Create account{% else %}Save changes{% endif %}</button>
+</div>

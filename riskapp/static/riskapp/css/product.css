@@ -1602,6 +1602,10 @@ html[data-role="student"] .privacy-note strong {
         width: min(300px, calc(100vw - 24px));
     }
 
+    .profile-panel {
+        width: min(300px, calc(100% - 24px));
+    }
+
     .table-wrap {
         overflow: visible;
         border: 0;
@@ -1623,6 +1627,20 @@ html[data-role="student"] .privacy-note strong {
         overflow: hidden;
         clip-path: inset(50%);
         white-space: nowrap;
+    }
+
+    table thead tr,
+    table thead th,
+    table thead th .table-sort {
+        display: block;
+        width: 1px;
+        min-width: 0;
+        max-width: 1px;
+        height: 1px;
+        min-height: 0;
+        max-height: 1px;
+        padding: 0;
+        overflow: hidden;
     }
 
     table tbody {
@@ -1679,7 +1697,7 @@ html[data-role="student"] .privacy-note strong {
 
 @media (max-width: 390px) {
     .topbar-actions .command-palette-toggle span:not(.icon),
-    .topbar-actions [data-shortcuts-open] span:not(.icon) {
+    .topbar-actions > [data-shortcuts-open] span:not(.icon) {
         position: absolute;
         width: 1px;
         height: 1px;
@@ -1693,13 +1711,13 @@ html[data-role="student"] .privacy-note strong {
         font-size: 0;
     }
 
-    .topbar-actions [data-shortcuts-open] {
+    .topbar-actions > [data-shortcuts-open] {
         min-width: 38px;
         gap: 0;
         font-size: 0;
     }
 
-    .topbar-actions [data-shortcuts-open]::after {
+    .topbar-actions > [data-shortcuts-open]::after {
         content: "Help";
         position: absolute;
         width: 1px;
@@ -1819,12 +1837,31 @@ body {
     text-align: left;
 }
 
+.profile-panel > a,
+.profile-panel > button {
+    padding-inline: 8px;
+    border-radius: 8px;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.profile-panel > a:hover,
+.profile-panel > button:hover {
+    background: var(--color-primary-soft);
+    color: var(--color-primary);
+}
+
 .profile-panel > strong {
     padding: 0 4px 3px;
+    font-size: 15px;
+    line-height: 1.35;
 }
 
 .profile-panel > .account-role {
+    display: block;
     padding: 0 4px 12px;
+    color: var(--color-text-muted);
+    font-size: 12px;
+    line-height: 1.4;
 }
 
 .profile-panel > form {
@@ -1962,7 +1999,6 @@ body {
 .metric-progress__target {
     position: absolute;
     top: -3px;
-    left: 75%;
     height: 14px;
     border-left: 2px solid var(--ink);
     opacity: .8;
@@ -2110,7 +2146,7 @@ html[data-role="student"] .privacy-note strong {
         position: fixed;
         top: 60px;
         right: 12px;
-        width: min(300px, calc(100vw - 24px));
+        width: min(300px, calc(100% - 24px));
     }
 
     .filter-bar {

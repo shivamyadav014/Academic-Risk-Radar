@@ -44,20 +44,23 @@ def score_risk(
         weight = max(weights.get(name, 0.0), 0.0)
         if weight == 0:
             continue
-        factors.append((name, points, weight))
+        factors.append((name, points, weight / total_weight, weight))
     score, ranked = compute_risk_score([
         Factor(
             name=name,
-            weight=round(weight, 4),
+            weight=round(effective_weight, 4),
             contribution=round(points * weight / total_weight, 2),
         )
-        for name, points, weight in factors
+        for name, points, effective_weight, weight in factors
     ])
+    configured_weights = {name: weight for name, _points, _effective, weight in factors}
     factor_details = [
         {
             'name': factor['name'],
             'risk_points': round(indicators[factor['name']], 2),
-            'weight': factor['weight'],
+            'weight': configured_weights[factor['name']],
+            'configured_weight': configured_weights[factor['name']],
+            'effective_weight': factor['weight'],
             'weighted_contribution': factor['contribution'],
         }
         for factor in ranked

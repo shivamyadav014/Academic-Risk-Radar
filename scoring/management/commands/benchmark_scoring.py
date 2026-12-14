@@ -30,6 +30,7 @@ class Command(BaseCommand):
         elapsed = perf_counter() - started
         self.stdout.write(self.style.SUCCESS(
             f"status={result['status']} run_id={result['run_id']} "
-            f"scored={result['scored']} skipped={result['skipped']} "
+            f"scored={result['scored']} insufficient={result['insufficient']} "
+            f"skipped={result['skipped']} "
             f"alerts={result['alerts']} elapsed_seconds={elapsed:.3f}"
         ))

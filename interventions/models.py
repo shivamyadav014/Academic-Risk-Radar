@@ -47,6 +47,12 @@ class Intervention(models.Model):
 
     class Meta:
         db_table = 'riskapp_intervention'
+        indexes = [
+            models.Index(
+                fields=['student', 'created_at'],
+                name='interv_student_created_idx',
+            ),
+        ]
 
     def __str__(self) -> str:
         return f'{self.student.name} - {self.action_type}'
@@ -55,13 +61,31 @@ class Intervention(models.Model):
 class MentorChatRequest(models.Model):
     STATUS_REQUESTED = 'requested'
     STATUS_ACCEPTED = 'accepted'
+    STATUS_DECLINED = 'declined'
+    STATUS_SEEN = 'seen'
     STATUS_CLOSED = 'closed'
-    OPEN_STATUSES = (STATUS_REQUESTED, STATUS_ACCEPTED)
+    STATUS_CANCELLED = 'cancelled'
+    OPEN_STATUSES = (STATUS_REQUESTED, STATUS_ACCEPTED, STATUS_SEEN)
 
     STATUS_CHOICES = [
         (STATUS_REQUESTED, 'Requested'),
         (STATUS_ACCEPTED, 'Accepted'),
+        (STATUS_DECLINED, 'Declined'),
+        (STATUS_SEEN, 'Seen'),
         (STATUS_CLOSED, 'Closed'),
+        (STATUS_CANCELLED, 'Cancelled'),
+    ]
+    REASON_CHOICES = [
+        ('assignments', 'Assignments'),
+        ('attendance', 'Attendance'),
+        ('assessments', 'Assessments'),
+        ('lms_activity', 'LMS activity'),
+        ('other', 'Something else'),
+    ]
+    PREFERRED_TIME_CHOICES = [
+        ('morning', 'Morning'),
+        ('afternoon', 'Afternoon'),
+        ('evening', 'Evening'),
     ]
 
     student = models.ForeignKey(
@@ -80,9 +104,14 @@ class MentorChatRequest(models.Model):
         related_name='mentor_chat_requests',
     )
     message = models.CharField(max_length=500, blank=True)
+    reason = models.CharField(max_length=24, choices=REASON_CHOICES, blank=True)
+    preferred_time = models.CharField(max_length=12, choices=PREFERRED_TIME_CHOICES, blank=True)
+    decline_reason = models.CharField(max_length=500, blank=True)
+    seen_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_REQUESTED)
     created_at = models.DateTimeField(default=timezone.now)
     resolved_at = models.DateTimeField(null=True, blank=True)
+    last_reminded_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = 'riskapp_mentorchatrequest'
@@ -90,7 +119,7 @@ class MentorChatRequest(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=('student',),
-                condition=models.Q(status__in=['requested', 'accepted']),
+                condition=models.Q(status__in=['requested', 'accepted', 'seen']),
                 name='uq_open_mentor_chat_request',
             ),
         ]

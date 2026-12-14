@@ -35,12 +35,13 @@ from profiles.models import (
     Student,
     UserProfile,
 )
+from riskapp.access import visible_students
 from riskapp.models import NotificationPreference
 from scoring.models import RiskModelVersion, RiskSnapshot, ScoringRun
 from scoring.services import run_scoring_cohort
 from scoring.tasks import score_cohort
 
-from .models import Notification
+from .models import Message, Notification
 from .risk_engine import detect_deterioration, score_risk
 from .services import _source_averages, score_student, score_students
 from .tasks import (
@@ -48,6 +49,7 @@ from .tasks import (
     send_alert_notifications,
     send_follow_up_reminders,
 )
+from .views import _academic_record_querysets
 
 
 class RiskEngineTests(TestCase):
@@ -293,9 +295,22 @@ class RiskScoringWorkflowTests(TestCase):
             sum(bool(references) for references in source_refs.values()),
             3,
         )
+        source_window = snapshot.contributing_factors['source_window']
         self.assertEqual(
-            snapshot.contributing_factors['source_window']['start'],
-            (timezone.localdate() - timedelta(days=30)).isoformat(),
+            source_window['start'],
+            (timezone.localdate() - timedelta(days=29)).isoformat(),
+        )
+        self.assertEqual(
+            source_window['end'],
+            (timezone.localdate() + timedelta(days=1)).isoformat(),
+        )
+        self.assertEqual(
+            source_window['baseline_start'],
+            (timezone.localdate() - timedelta(days=59)).isoformat(),
+        )
+        self.assertEqual(
+            source_window['baseline_end'],
+            (timezone.localdate() - timedelta(days=29)).isoformat(),
         )
         self.assertFalse(snapshot.contributing_factors['source_window']['all_history'])
         alert = Alert.objects.get(student=self.student, risk_snapshot=snapshot)
@@ -333,12 +348,16 @@ class RiskScoringWorkflowTests(TestCase):
         self.assertEqual(metrics['recent']['assessment']['value'], 60)
 
     def test_student_dashboard_shows_own_mentorship_schedule(self):
+        fixed_now = timezone.now()
+        session_date = timezone.localdate(fixed_now) + timedelta(days=2)
         Intervention.objects.create(
             student=self.student,
             mentor=self.mentor,
-            summary='Plan next study check-in',
-            action_type='mentoring',
-            follow_up_due_at=timezone.now() + timedelta(days=2),
+            summary='Private mentor summary',
+            action_type='academic_counselling',
+            status=Intervention.STATUS_PLANNED,
+            intervention_date=session_date,
+            follow_up_due_at=None,
         )
         student_user = User.objects.create_user(
             username='student', password='safe-pass'
@@ -350,11 +369,23 @@ class RiskScoringWorkflowTests(TestCase):
         self.student.save(update_fields=['user'])
         self.client.force_login(student_user)
 
-        response = self.client.get(reverse('dashboard'))
+        with (
+            patch('riskapp.views.timezone.now', return_value=fixed_now),
+            patch('riskapp.student_mentoring.timezone.now', return_value=fixed_now),
+        ):
+            response = self.client.get(reverse('dashboard'))
+            mentoring_response = self.client.get(reverse('student_mentoring'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'My mentorship activity')
-        self.assertContains(response, 'Plan next study check-in')
+        self.assertEqual(mentoring_response.status_code, 200)
+        next_session = response.context['student_dashboard_next_session']
+        self.assertEqual(next_session['date'], session_date)
+        self.assertEqual(
+            mentoring_response.context['upcoming_sessions'][0]['date'],
+            next_session['date'],
+        )
+        self.assertContains(response, 'Next session')
+        self.assertNotContains(response, 'Private mentor summary')
 
     def test_attendance_database_constraint_rejects_impossible_totals(self):
         with self.assertRaises(IntegrityError), transaction.atomic():
@@ -417,13 +448,61 @@ class RiskScoringWorkflowTests(TestCase):
         self.add_bad_indicators()
         first = score_students(Student.objects.filter(pk=self.student.pk), self.model)
         second = score_students(Student.objects.filter(pk=self.student.pk), self.model)
-        self.assertEqual(first, {'scored': 1, 'skipped': 0, 'alerts': 1})
-        self.assertEqual(second, {'scored': 0, 'skipped': 1, 'alerts': 0})
+        self.assertEqual(first, {'scored': 1, 'insufficient': 0, 'skipped': 0, 'alerts': 1})
+        self.assertEqual(second, {'scored': 0, 'insufficient': 0, 'skipped': 1, 'alerts': 0})
         self.assertEqual(RiskSnapshot.objects.filter(student=self.student).count(), 1)
         self.assertEqual(Alert.objects.filter(student=self.student).count(), 1)
         self.assertEqual(
             Notification.objects.filter(user=self.mentor_user, kind='alert').count(), 1
         )
+
+    def test_same_day_rescore_appends_a_snapshot_and_audit_without_resolving_old_alert(self):
+        self.add_bad_indicators()
+        original = score_student(self.student, self.model)
+        old_alert = Alert.objects.get(risk_snapshot=original)
+        AttendanceRecord.objects.filter(student=self.student).update(
+            attended=9,
+            total=10,
+            percentage=90,
+        )
+        AssessmentRecord.objects.filter(student=self.student).update(score=90)
+        AssignmentSubmission.objects.filter(student=self.student).update(submitted=True)
+        LmsActivity.objects.filter(student=self.student).update(login_count=10, resource_views=20)
+
+        call_command(
+            'rescore_student',
+            self.student.student_id,
+            '--actor',
+            'test-operator',
+            '--reason',
+            'New source records were imported.',
+            verbosity=0,
+        )
+
+        original.refresh_from_db()
+        latest = RiskSnapshot.objects.filter(student=self.student).order_by('-computed_at', '-pk').first()
+        old_alert.refresh_from_db()
+        audit = AuditEntry.objects.get(action='risk.same_day_rescore')
+        self.assertEqual(RiskSnapshot.objects.filter(student=self.student).count(), 2)
+        self.assertEqual(original.score, 86.0)
+        self.assertEqual(original.band, RiskSnapshot.RISK_HIGH)
+        self.assertGreater(latest.pk, original.pk)
+        self.assertLess(latest.score, original.score)
+        self.assertEqual(latest.band, RiskSnapshot.RISK_LOW)
+        self.assertEqual(old_alert.status, Alert.STATUS_PENDING)
+        self.assertEqual(old_alert.risk_snapshot_id, original.pk)
+        self.assertEqual(audit.actor, 'test-operator')
+        self.assertEqual(audit.details['previous_snapshot_id'], original.pk)
+        self.assertEqual(audit.details['new_snapshot_id'], latest.pk)
+
+    def test_scoring_does_not_automatically_assign_an_unassigned_mentor(self):
+        self.student.mentor = None
+        self.student.save(update_fields=['mentor'])
+
+        score_students(students=[self.student.pk], model=self.model)
+
+        self.student.refresh_from_db()
+        self.assertIsNone(self.student.mentor_id)
 
     def test_scoring_run_tracks_progress_and_reuses_completed_run(self):
         self.add_bad_indicators()
@@ -449,7 +528,7 @@ class RiskScoringWorkflowTests(TestCase):
 
     def test_sudden_drop_moves_low_score_to_watch_and_creates_alert(self):
         today = timezone.localdate()
-        dates = [today - timedelta(days=7 * index) for index in reversed(range(6))]
+        dates = [today - timedelta(days=7 * index) for index in reversed(range(7))]
         for recorded_on in dates[:-1]:
             AttendanceRecord.objects.create(
                 student=self.student,
@@ -588,8 +667,13 @@ class RiskScoringWorkflowTests(TestCase):
 
         snapshot = score_student(self.student, self.model)
 
-        self.assertEqual(snapshot.band, RiskSnapshot.RISK_HIGH)
-        self.assertEqual(len(snapshot.contributing_factors['ranked']), 2)
+        self.assertEqual(snapshot.status, RiskSnapshot.STATUS_INSUFFICIENT_DATA)
+        self.assertIsNone(snapshot.band)
+        self.assertIsNone(snapshot.score)
+        self.assertEqual(
+            snapshot.contributing_factors['coverage_summary']['available_factor_count'],
+            2,
+        )
         self.assertFalse(Alert.objects.filter(student=self.student).exists())
 
 
@@ -658,13 +742,13 @@ class IngestionAndAccessTests(TestCase):
             ],
         )
 
-    def test_attendance_rejects_invalid_counts_and_non_iso_dates_per_row(self):
+    def test_attendance_rejects_invalid_counts_and_invalid_dates_per_row(self):
         csv_data = (
             'student_id,course_code,attended,total,recorded_on\n'
             'S200,BIO100,11,10,2026-10-10\n'
             'S200,BIO100,-1,10,2026-10-11\n'
             'S200,BIO100,1,0,2026-10-12\n'
-            'S200,BIO100,4,10,10/13/2026\n'
+            'S200,BIO100,4,10,13/13/2026\n'
             'S200,BIO100,4,10,2026-02-30\n'
             'S200,BIO100,,10,2026-10-16\n'
         )
@@ -677,8 +761,11 @@ class IngestionAndAccessTests(TestCase):
         self.assertIn('attended cannot exceed total.', errors)
         self.assertIn('attended must be at least 0.', errors)
         self.assertIn('total must be at least 1.', errors)
-        self.assertIn('recorded_on must use YYYY-MM-DD format.', errors)
-        self.assertIn('recorded_on must be a valid calendar date in YYYY-MM-DD format.', errors)
+        self.assertIn(
+            'recorded_on must be a valid calendar date in MM/DD/YYYY, '
+            'unambiguous DD/MM/YYYY, DD-MM-YYYY, or YYYY-MM-DD format.',
+            errors,
+        )
         self.assertIn('attended is required.', errors)
 
     def test_duplicate_attendance_import_updates_existing_source_key(self):
@@ -825,6 +912,17 @@ class IngestionAndAccessTests(TestCase):
         self.assertFalse(User.objects.filter(username__in=['S200', 'S201']).exists())
         self.client.force_login(learner)
 
+        assessment_records, attendance_records, _ = _academic_record_querysets(
+            visible_students(learner)
+        )
+        self.assertSetEqual(
+            set(attendance_records.values_list('student_id', flat=True)),
+            {self.student.pk},
+        )
+        self.assertSetEqual(
+            set(assessment_records.values_list('student_id', flat=True)),
+            {self.student.pk},
+        )
         dashboard = self.client.get(reverse('dashboard'))
         other_profile = self.client.get(reverse('student_detail', args=[other_student.pk]))
 
@@ -832,19 +930,13 @@ class IngestionAndAccessTests(TestCase):
         self.assertContains(dashboard, 'My Midterm')
         self.assertContains(dashboard, 'My Lab')
         self.assertContains(dashboard, '8 / 10')
-        self.assertContains(dashboard, '4 logins, 12 resource views')
+        # The middle dot separator matches the recent-activity feed.
+        self.assertContains(dashboard, '4 logins · 12 resource views')
         self.assertNotContains(dashboard, 'Other Learner Exam')
         self.assertNotContains(dashboard, 'Other Learner Lab')
         self.assertNotContains(dashboard, '99 logins')
         self.assertEqual(dashboard.context['average_attendance'], 80)
-        self.assertEqual(
-            list(dashboard.context['student_attendance_records'].values_list('student_id', flat=True)),
-            [self.student.pk],
-        )
-        self.assertEqual(
-            list(dashboard.context['student_assessment_records'].values_list('student_id', flat=True)),
-            [self.student.pk],
-        )
+        self.assertEqual(dashboard.context['student_record'], self.student)
         self.assertEqual(other_profile.status_code, 403)
 
     @override_settings(DEBUG=True)
@@ -868,6 +960,7 @@ class IngestionAndAccessTests(TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response['Content-Type'], 'text/csv; charset=utf-8')
                 self.assertIn(b'S-2024-101,CSE101', response.content)
+                self.assertRegex(response.content.decode(), r'\d{2}-\d{2}-\d{4}')
                 upload = SimpleUploadedFile(
                     f'{source_type}-example.csv', response.content, content_type='text/csv'
                 )
@@ -1022,6 +1115,7 @@ class MentorAndApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Leading factors')
         self.assertContains(response, 'Log an intervention')
+        self.assertContains(response, reverse('flag_false_positive', args=[self.alert.pk]))
 
         other_user = User.objects.create_user(username='other-drawer-mentor', password='safe-pass')
         other_mentor = FacultyMentor.objects.create(
@@ -1049,6 +1143,48 @@ class MentorAndApiTests(TestCase):
             self.client.get(reverse('mentor_alert_drawer', args=[other_alert.pk])).status_code,
             404,
         )
+
+    def test_mentor_can_flag_only_an_assigned_alert_as_a_false_positive(self):
+        flagged = self.client.post(reverse('flag_false_positive', args=[self.alert.pk]))
+
+        self.assertRedirects(flagged, reverse('mentor_inbox'))
+        self.alert.refresh_from_db()
+        self.assertEqual(self.alert.status, Alert.STATUS_RESOLVED)
+        self.assertIsNotNone(self.alert.false_positive_flagged_at)
+        self.assertEqual(self.alert.false_positive_flagged_by, self.user)
+        self.assertIsNotNone(self.alert.resolved_at)
+        self.assertTrue(AuditEntry.objects.filter(action='alert.flagged_false_positive').exists())
+
+        other_user = User.objects.create_user(username='other-false-positive-mentor', password='safe-pass')
+        UserProfile.objects.create(user=other_user, role='mentor')
+        other_mentor = FacultyMentor.objects.create(
+            user=other_user, name='Other mentor', email='other-false-positive@example.edu'
+        )
+        other_student = Student.objects.create(
+            student_id='FALSE-POSITIVE-OTHER',
+            name='Other student',
+            email='other-false-positive-student@example.edu',
+            mentor=other_mentor,
+        )
+        other_snapshot = RiskSnapshot.objects.create(
+            student=other_student,
+            model_version=self.model,
+            band=RiskSnapshot.RISK_WATCH,
+            score=60,
+        )
+        other_alert = Alert.objects.create(
+            student=other_student,
+            mentor=other_mentor,
+            risk_snapshot=other_snapshot,
+            message='Another mentor alert',
+        )
+
+        hidden_alert = self.client.post(reverse('flag_false_positive', args=[other_alert.pk]))
+
+        self.assertEqual(hidden_alert.status_code, 404)
+        other_alert.refresh_from_db()
+        self.assertEqual(other_alert.status, Alert.STATUS_PENDING)
+        self.assertIsNone(other_alert.false_positive_flagged_at)
 
     def test_mentor_can_undo_bulk_acknowledgement_without_overwriting_other_changes(self):
         acknowledged = self.client.post(
@@ -1099,6 +1235,8 @@ class MentorAndApiTests(TestCase):
         self.assertEqual(list(response.context['alerts']), [flagged_alert])
         self.assertContains(response, 'data-alert-view="table"')
         self.assertContains(response, 'data-alert-view="cards"')
+        self.assertContains(response, 'Alert snapshot band')
+        self.assertContains(response, 'the mentee’s current band may differ')
         self.assertContains(response, 'Details')
         self.assertEqual(
             self.client.get(reverse('mentor_inbox'), {'status': 'invalid'}).status_code,
@@ -1254,6 +1392,17 @@ class MentorAndApiTests(TestCase):
             reverse('api_interventions'), data='{bad json', content_type='application/json'
         )
         self.assertEqual(invalid_json.status_code, 400)
+        invalid_action_type = self.client.post(
+            reverse('api_interventions'),
+            data={
+                'student_id': self.student.pk,
+                'summary': 'Support action with an invalid type.',
+                'action_type': 'unrecognized-action',
+            },
+            content_type='application/json',
+        )
+        self.assertEqual(invalid_action_type.status_code, 400)
+        self.assertFalse(self.student.interventions.exists())
         other_student = Student.objects.create(
             student_id='API-2', name='Unassigned student', email='other@example.edu'
         )
@@ -1343,6 +1492,12 @@ class MentorAndApiTests(TestCase):
         self.assertEqual(self.alert.status, Alert.STATUS_ESCALATED)
         notice = Notification.objects.get(user=hod_user, alert=self.alert)
         self.assertEqual(notice.kind, 'escalation')
+        hod_message = Message.objects.get(
+            recipient=hod_user,
+            category='escalated_cases',
+            group_key=f'unacknowledged-alert-{self.alert.pk}',
+        )
+        self.assertTrue(hod_message.is_mandatory)
         audit_count = AuditEntry.objects.filter(action='alert.escalated').count()
 
         repeated_result = escalate_overdue_alerts.apply()
@@ -1392,6 +1547,13 @@ class MentorAndApiTests(TestCase):
             summary='Study-support meeting',
             follow_up_due_at=timezone.now() - timedelta(minutes=1),
         )
+        completed_without_timestamp = Intervention.objects.create(
+            student=self.student,
+            mentor=self.mentor,
+            summary='Completed follow-up must not be reminded.',
+            status=Intervention.STATUS_COMPLETED,
+            follow_up_due_at=timezone.now() - timedelta(minutes=1),
+        )
 
         result = send_follow_up_reminders.apply()
 
@@ -1399,5 +1561,12 @@ class MentorAndApiTests(TestCase):
         self.assertTrue(
             Notification.objects.filter(
                 user=self.user, intervention=intervention, kind='follow_up'
+            ).exists()
+        )
+        self.assertFalse(
+            Notification.objects.filter(
+                user=self.user,
+                intervention=completed_without_timestamp,
+                kind='follow_up',
             ).exists()
         )

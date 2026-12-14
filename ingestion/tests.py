@@ -1,6 +1,7 @@
 import base64
 import json
 from io import BytesIO
+from unittest.mock import patch
 
 import pandas as pd
 from django.contrib.auth.models import Group, User
@@ -91,6 +92,132 @@ class ImportServiceTests(TestCase):
                 self.assertEqual((log.processed_records, log.quarantined_records), (1, 1))
                 self.assertEqual(model.objects.filter(student=self.student).count(), 1)
                 self.assertEqual(log.quarantined_rows.get().status, QuarantinedRecord.STATUS_PENDING)
+
+    @patch('riskapp.lms_activity.invalidate_summary_for_user')
+    def test_lms_csv_import_invalidates_the_student_summary(self, invalidate_summary):
+        student_user = User.objects.create_user(
+            username='lms-import-student',
+            password='safe-password',
+        )
+        self.student.user = student_user
+        self.student.save(update_fields=['user'])
+
+        log = import_source_file(
+            self.upload(
+                'lms.csv',
+                'student_id,course_code,login_count,resource_views,activity_date\n'
+                'ING-001,ING101,4,8,2026-10-01\n',
+            ),
+            'lms',
+            self.admin.username,
+            self.admin,
+        )
+
+        self.assertEqual(log.processed_records, 1)
+        invalidate_summary.assert_called_once_with(student_user.pk)
+
+    @patch('riskapp.lms_activity.invalidate_summary_for_user')
+    def test_moodle_activity_import_invalidates_the_student_summary(self, invalidate_summary):
+        from riskapp.integrations.moodle import import_moodle_activity
+
+        student_user = User.objects.create_user(
+            username='moodle-import-student',
+            password='safe-password',
+        )
+        self.student.user = student_user
+        self.student.save(update_fields=['user'])
+
+        log = import_moodle_activity(
+            self.institution,
+            [{
+                'student_id': self.student.student_id,
+                'course_code': self.course.code,
+                'login_count': 4,
+                'resource_views': 8,
+                'activity_date': '2026-10-01',
+            }],
+        )
+
+        self.assertEqual(log.processed_records, 1)
+        invalidate_summary.assert_called_once_with(student_user.pk)
+
+    def test_csv_import_accepts_day_first_dates(self):
+        upload = self.upload(
+            'day-first.csv',
+            'student_id,course_code,attended,total,recorded_on\n'
+            'ING-001,ING101,8,10,01-12-2026\n',
+        )
+
+        log = import_source_file(upload, 'attendance', self.admin.username, self.admin)
+
+        self.assertEqual((log.processed_records, log.quarantined_records), (1, 0))
+        record = AttendanceRecord.objects.get(student=self.student, course=self.course)
+        self.assertEqual(record.recorded_on.isoformat(), '2026-12-01')
+
+    def test_csv_import_accepts_unambiguous_slash_dates(self):
+        upload = self.upload(
+            'slash-date.csv',
+            'student_id,course_code,attended,total,recorded_on\n'
+            'ING-001,ING101,8,10,10/28/2026\n'
+            'ING-001,ING101,9,10,28/10/2026\n',
+        )
+
+        log = import_source_file(upload, 'attendance', self.admin.username, self.admin)
+
+        self.assertEqual((log.processed_records, log.quarantined_records), (2, 0))
+        record = AttendanceRecord.objects.get(student=self.student, course=self.course)
+        self.assertEqual(record.recorded_on.isoformat(), '2026-10-28')
+
+    def test_csv_import_accepts_requested_month_first_slash_dates(self):
+        upload = self.upload(
+            'month-first-slash-date.csv',
+            'student_id,course_code,attended,total,recorded_on\n'
+            'ING-001,ING101,8,10,10/21/2026\n'
+            'ING-001,ING101,9,10,10/28/2026\n'
+            'ING-001,ING101,7,10,11/4/2026\n'
+            'ING-001,ING101,6,10,11/11/2026\n',
+        )
+
+        log = import_source_file(upload, 'attendance', self.admin.username, self.admin)
+
+        self.assertEqual((log.processed_records, log.quarantined_records), (4, 0))
+        dates = list(
+            AttendanceRecord.objects.filter(student=self.student, course=self.course)
+            .order_by('recorded_on')
+            .values_list('recorded_on', flat=True)
+        )
+        self.assertEqual(
+            [recorded_on.isoformat() for recorded_on in dates],
+            ['2026-10-21', '2026-10-28', '2026-11-04', '2026-11-11'],
+        )
+
+    def test_csv_import_interprets_ambiguous_slash_dates_as_month_first(self):
+        upload = self.upload(
+            'ambiguous-slash-date.csv',
+            'student_id,course_code,attended,total,recorded_on\n'
+            'ING-001,ING101,8,10,01/12/2026\n',
+        )
+
+        log = import_source_file(upload, 'attendance', self.admin.username, self.admin)
+
+        self.assertEqual((log.processed_records, log.quarantined_records), (1, 0))
+        record = AttendanceRecord.objects.get(student=self.student, course=self.course)
+        self.assertEqual(record.recorded_on.isoformat(), '2026-01-12')
+
+    def test_csv_import_rejects_invalid_day_first_calendar_dates(self):
+        upload = self.upload(
+            'invalid-day-first.csv',
+            'student_id,course_code,attended,total,recorded_on\n'
+            'ING-001,ING101,8,10,32-12-2026\n',
+        )
+
+        log = import_source_file(upload, 'attendance', self.admin.username, self.admin)
+
+        self.assertEqual((log.processed_records, log.quarantined_records), (0, 1))
+        self.assertEqual(
+            log.quarantined_rows.get().error_message,
+            'recorded_on must be a valid calendar date in DD-MM-YYYY format.',
+        )
 
     def test_reimporting_the_same_invalid_row_does_not_duplicate_quarantine(self):
         content = (
@@ -267,7 +394,7 @@ class ImportServiceTests(TestCase):
                 'course_code': self.course.code,
                 'attended': '8',
                 'total': '10',
-                'recorded_on': '2026-10-05',
+                'recorded_on': '11/4/2026',
             },
         )
 
@@ -276,7 +403,8 @@ class ImportServiceTests(TestCase):
         self.assertEqual(quarantined.status, QuarantinedRecord.STATUS_RESOLVED)
         self.assertEqual(quarantined.reprocessed_log, repaired_log)
         self.assertTrue(AuditEntry.objects.filter(action='quarantine.reprocessed').exists())
-        self.assertTrue(AttendanceRecord.objects.filter(student=self.student, attended=8).exists())
+        record = AttendanceRecord.objects.get(student=self.student, attended=8)
+        self.assertEqual(record.recorded_on.isoformat(), '2026-11-04')
 
     def test_quarantine_review_view_is_mfa_and_tenant_scoped(self):
         import_log = import_source_file(

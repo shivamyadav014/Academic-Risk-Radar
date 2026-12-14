@@ -227,6 +227,7 @@ html[data-sidebar-collapsed="true"] .brand { justify-content: center; padding-ri
 html[data-sidebar-collapsed="true"] .brand > span:last-child,
 html[data-sidebar-collapsed="true"] .nav-label { display: none; }
 html[data-sidebar-collapsed="true"] .nav-link { justify-content: center; padding: 0; font-size: 0; }
+html[data-sidebar-collapsed="true"] .sidebar .nav-link-label { display: none; }
 html[data-sidebar-collapsed="true"] .nav-icon { font-size: 14px; }
 html[data-sidebar-collapsed="true"] .privacy-note,
 html[data-sidebar-collapsed="true"] .account-copy,
@@ -271,6 +272,7 @@ html[data-sidebar-collapsed="true"] .side-account { justify-content: center; }
     html[data-sidebar-collapsed="true"] .sidebar { width: 100%; }
     html[data-sidebar-collapsed="true"] .main { margin-left: 0; }
     html[data-sidebar-collapsed="true"] .sidebar .nav-link { display: flex; }
+    html[data-sidebar-collapsed="true"] .sidebar[data-nav-open="true"] .nav-link-label { display: inline; }
     .topbar { align-items: flex-start; padding-top: 9px; padding-bottom: 9px; }
     .topbar-title-group { flex: 1; }
     .topbar-actions { flex-wrap: wrap; justify-content: flex-end; }

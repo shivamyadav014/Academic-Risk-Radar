@@ -129,11 +129,11 @@
         <strong>{% if average_attendance != None %}{{ average_attendance|floatformat:1 }}%{% else %}—{% endif %}</strong>
         <p class="metric-note">From recorded class attendance</p>
         {% if average_attendance != None %}
-        <span class="metric-status{% if average_attendance == 0 %} metric-status--neutral{% elif average_attendance < 75 %} metric-status--attention{% endif %}">{% if average_attendance == 0 %}No activity{% elif average_attendance >= 75 %}On track{% else %}Needs support{% endif %}</span>
+        <span class="metric-status{% if average_attendance == 0 %} metric-status--neutral{% else %} {{ average_attendance_band }}{% endif %}">{% if average_attendance == 0 %}No activity{% else %}{{ average_attendance_label }}{% endif %}</span>
         <div class="metric-progress">
-            <progress class="metric-progress__bar" value="{{ average_attendance }}" max="100" aria-label="Average attendance compared with the 75 percent target"></progress>
-            <span class="metric-progress__target" aria-hidden="true"></span>
-            <div class="metric-progress__caption"><span>Progress</span><span>75% target</span></div>
+            <progress class="metric-progress__bar" value="{{ average_attendance }}" max="100" aria-label="Average attendance compared with the {{ academic_target }} percent target"></progress>
+            <span class="metric-progress__target" style="left:{{ academic_target }}%" aria-hidden="true"></span>
+            <div class="metric-progress__caption"><span>Progress</span><span>{{ academic_target }}% target</span></div>
         </div>
         {% else %}
         <span class="metric-status metric-status--neutral">No data</span>
@@ -145,11 +145,11 @@
         <strong>{% if average_assessment != None %}{{ average_assessment|floatformat:1 }}%{% else %}—{% endif %}</strong>
         <p class="metric-note">From recorded assessments</p>
         {% if average_assessment != None %}
-        <span class="metric-status{% if average_assessment == 0 %} metric-status--neutral{% elif average_assessment < 75 %} metric-status--attention{% endif %}">{% if average_assessment == 0 %}No activity{% elif average_assessment >= 75 %}On track{% else %}Needs support{% endif %}</span>
+        <span class="metric-status{% if average_assessment == 0 %} metric-status--neutral{% else %} {{ average_assessment_band }}{% endif %}">{% if average_assessment == 0 %}No activity{% else %}{{ average_assessment_label }}{% endif %}</span>
         <div class="metric-progress">
-            <progress class="metric-progress__bar" value="{{ average_assessment }}" max="100" aria-label="Average assessment compared with the 75 percent target"></progress>
-            <span class="metric-progress__target" aria-hidden="true"></span>
-            <div class="metric-progress__caption"><span>Progress</span><span>75% target</span></div>
+            <progress class="metric-progress__bar" value="{{ average_assessment }}" max="100" aria-label="Average assessment compared with the {{ academic_target }} percent target"></progress>
+            <span class="metric-progress__target" style="left:{{ academic_target }}%" aria-hidden="true"></span>
+            <div class="metric-progress__caption"><span>Progress</span><span>{{ academic_target }}% target</span></div>
         </div>
         {% else %}
         <span class="metric-status metric-status--neutral">No data</span>
@@ -161,11 +161,11 @@
         <strong>{% if assignment_completion_rate != None %}{{ assignment_completion_rate }}%{% else %}—{% endif %}</strong>
         <p class="metric-note">{{ assignment_total }} assignments recorded</p>
         {% if assignment_completion_rate != None %}
-        <span class="metric-status{% if assignment_completion_rate == 0 %} metric-status--neutral{% elif assignment_completion_rate < 75 %} metric-status--attention{% endif %}">{% if assignment_completion_rate == 0 %}No activity{% elif assignment_completion_rate >= 75 %}On track{% else %}Needs support{% endif %}</span>
+        <span class="metric-status{% if assignment_completion_rate == 0 %} metric-status--neutral{% else %} {{ assignment_completion_band }}{% endif %}">{% if assignment_completion_rate == 0 %}No activity{% else %}{{ assignment_completion_label }}{% endif %}</span>
         <div class="metric-progress">
-            <progress class="metric-progress__bar" value="{{ assignment_completion_rate }}" max="100" aria-label="Assignment completion compared with the 75 percent target"></progress>
-            <span class="metric-progress__target" aria-hidden="true"></span>
-            <div class="metric-progress__caption"><span>Progress</span><span>75% target</span></div>
+            <progress class="metric-progress__bar" value="{{ assignment_completion_rate }}" max="100" aria-label="Assignment completion compared with the {{ academic_target }} percent target"></progress>
+            <span class="metric-progress__target" style="left:{{ academic_target }}%" aria-hidden="true"></span>
+            <div class="metric-progress__caption"><span>Progress</span><span>{{ academic_target }}% target</span></div>
         </div>
         {% else %}
         <span class="metric-status metric-status--neutral">No data</span>
@@ -250,18 +250,22 @@
         </div>
         {% if student_snapshot %}
         <div class="student-risk-summary">
-            <div><span class="muted">Current support signal</span>{% include 'riskapp/partials/band_badge.html' with band_class=student_snapshot.band band_label=student_snapshot.band|title %}</div>
-            <div><span class="muted">Indicator score</span><strong>{{ student_snapshot.score|floatformat:1 }}</strong></div>
+            <div><span class="muted">Current support signal</span>{% if student_snapshot.status == 'insufficient_data' %}<span class="badge insufficient">Insufficient Data</span>{% else %}{% include 'riskapp/partials/band_badge.html' with band_class=student_snapshot.band band_label=student_snapshot.band|title %}{% endif %}</div>
+            <div><span class="muted">Indicator score</span><strong>{% if student_snapshot.status == 'insufficient_data' %}Insufficient Data{% else %}{{ student_snapshot.score|floatformat:1 }}{% endif %}</strong></div>
             <div><span class="muted">Updated</span><strong>{{ student_snapshot.computed_at|date:'M j, Y' }}</strong></div>
         </div>
+        {% if student_snapshot.status == 'insufficient_data' %}
+        <p class="empty-state">There is not enough valid recent data for a current score. Earlier scored snapshots remain historical only.</p>
+        {% else %}
         <h3 class="student-section-label">What contributed</h3>
         <div class="student-factors">
             {% for factor in student_snapshot.contributing_factors.ranked %}
             <div class="student-factor">
-                <div class="student-factor-heading"><span>{{ factor.name|title }}</span><strong>{{ factor.weighted_contribution|floatformat:1 }} points</strong></div>
+                <div class="student-factor-heading"><span>{{ factor.name|risk_factor_label }}</span><strong>{{ factor.weighted_contribution|floatformat:1 }} points</strong></div>
                 <div class="distribution-track">
-                    <progress class="distribution-fill {{ student_snapshot.band }}" value="{{ factor.weighted_contribution }}" max="100" aria-label="{{ factor.name|title }} contributed {{ factor.weighted_contribution|floatformat:1 }} support indicator points"></progress>
+                    <progress class="distribution-fill {{ student_snapshot.band }}" value="{{ factor.weighted_contribution }}" max="100" aria-label="{{ factor.name|risk_factor_label }} contributed {{ factor.weighted_contribution|floatformat:1 }} support indicator points"></progress>
                 </div>
+                {% endif %}
                 <p class="muted">{{ factor.observed_value|floatformat:1 }}% observed · {{ factor.source_record_count }} source records</p>
             </div>
             {% empty %}<p class="empty-state">There are not enough source indicators to explain this snapshot.</p>{% endfor %}
@@ -307,12 +311,12 @@
     </div>
     <div class="table-wrap">
         <table>
-            <thead><tr><th>Activity</th><th>Scheduled for</th><th>Status</th></tr></thead>
+            <thead><tr><th>Activity</th><th>Follow-up</th><th>Status</th></tr></thead>
             <tbody>
                 {% for item in follow_up_items %}
                 <tr>
                     <td>{{ item.action_type|title }}{% if item.summary %}<span class="muted"> · {{ item.summary }}</span>{% endif %}</td>
-                    <td><time datetime="{{ item.follow_up_due_at|date:'c' }}">{{ item.follow_up_due_at|date:'M j, Y H:i' }}</time></td>
+                    <td>Follow-up by <time datetime="{{ item.follow_up_due_at|date:'Y-m-d' }}">{{ item.follow_up_due_at|date:'M j, Y' }}</time></td>
                     <td>{% if item.followed_up_at %}<span class="badge low">Completed</span>{% elif item.follow_up_due_at < now %}<span class="badge medium">Past due</span>{% else %}<span class="badge">Scheduled</span>{% endif %}</td>
                 </tr>
                 {% empty %}
@@ -337,7 +341,7 @@
         {% for history_item in student_history %}
         <li>
             <time datetime="{{ history_item.computed_at|date:'c' }}">{{ history_item.computed_at|date:'M j, Y' }}</time>
-            {% include 'riskapp/partials/band_badge.html' with band_class=history_item.band band_label=history_item.band|title %}
+            {% if history_item.status == 'insufficient_data' %}<span class="badge insufficient">Insufficient Data</span>{% else %}{% include 'riskapp/partials/band_badge.html' with band_class=history_item.band band_label=history_item.band|title %}{% endif %}
             <span class="muted">Your support indicators were reviewed with {{ history_item.model_version.version_name }}.</span>
         </li>
         {% empty %}
@@ -394,8 +398,8 @@
                     {% for snapshot in snapshots %}
                     <tr>
                         <td><a class="student-name" href="{% url 'student_detail' snapshot.student.id %}">{{ snapshot.student.name }}</a></td>
-                        <td><strong>{{ snapshot.score|floatformat:1 }}</strong></td>
-                        <td><span class="badge {{ snapshot.band }}">{{ snapshot.band|title }}</span></td>
+                        <td><strong>{% if snapshot.status == 'insufficient_data' %}—{% else %}{{ snapshot.score|floatformat:1 }}{% endif %}</strong></td>
+                        <td>{% if snapshot.status == 'insufficient_data' %}<span class="badge insufficient">Insufficient Data</span>{% else %}<span class="badge {{ snapshot.band }}">{{ snapshot.band|title }}</span>{% endif %}</td>
                         <td>{{ snapshot.model_version.version_name }}</td>
                     </tr>
                     {% empty %}

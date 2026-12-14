@@ -1,0 +1,73 @@
+{% load static %}
+<div class="chatbot-widget"
+     data-chatbot-root
+     data-role="{{ user_role }}"
+     data-conversations-url="{% url 'chatbot:conversations' %}">
+    <button class="chatbot-launcher" type="button" data-chatbot-toggle
+            aria-expanded="false" aria-controls="chatbot-panel">
+        <span class="chatbot-launcher__mark" aria-hidden="true">AI</span>
+        <span>Academic assistant</span>
+    </button>
+    <section class="chatbot-panel" id="chatbot-panel" data-chatbot-panel
+             role="dialog" aria-modal="false" aria-labelledby="chatbot-title" hidden>
+        <header class="chatbot-panel__header">
+            <div>
+                <h2 id="chatbot-title">Academic assistant</h2>
+                <p>Read-only guidance from your authorized records</p>
+            </div>
+            <button type="button" class="chatbot-icon-button" data-chatbot-close
+                    aria-label="Close academic assistant">×</button>
+        </header>
+        <div class="chatbot-toolbar">
+            <button type="button" data-chatbot-new>New chat</button>
+            <button type="button" data-chatbot-history-toggle aria-expanded="false"
+                    aria-controls="chatbot-history">History</button>
+            <button type="button" data-chatbot-clear disabled>Clear</button>
+        </div>
+        <aside class="chatbot-history" id="chatbot-history" data-chatbot-history hidden>
+            <h3>Recent conversations</h3>
+            <ul data-chatbot-conversation-list></ul>
+            <p data-chatbot-history-empty>No saved conversations yet.</p>
+        </aside>
+        <div class="chatbot-messages" data-chatbot-messages role="log"
+             aria-label="Conversation messages" aria-live="polite" aria-relevant="additions text">
+            <p class="chatbot-welcome" data-chatbot-welcome>
+                Ask about information available to your role. The assistant cannot change academic records.
+            </p>
+        </div>
+        <div class="chatbot-suggestions" data-chatbot-suggestions aria-label="Suggested questions">
+            {% if user_role == 'student' %}
+                <button type="button" data-chatbot-suggestion>Summarize my latest academic records</button>
+                <button type="button" data-chatbot-suggestion>Explain my latest support signals</button>
+            {% elif user_role == 'mentor' %}
+                <button type="button" data-chatbot-suggestion>Summarize my assigned support queue</button>
+                <button type="button" data-chatbot-suggestion>How can I explain ranked risk factors?</button>
+            {% elif user_role == 'instructor' %}
+                <button type="button" data-chatbot-suggestion>Summarize my assigned teaching sections</button>
+                <button type="button" data-chatbot-suggestion>Explain the attendance indicators</button>
+            {% elif user_role == 'hod' %}
+                <button type="button" data-chatbot-suggestion>Summarize my department's support signals</button>
+                <button type="button" data-chatbot-suggestion>How are department alerts progressing?</button>
+            {% elif user_role == 'dean' %}
+                <button type="button" data-chatbot-suggestion>Summarize institution-level support signals</button>
+                <button type="button" data-chatbot-suggestion>Explain the institution's alert status counts</button>
+            {% else %}
+                <button type="button" data-chatbot-suggestion>Summarize recent import batch status</button>
+                <button type="button" data-chatbot-suggestion>How many risk models are active?</button>
+            {% endif %}
+        </div>
+        <p class="chatbot-error" data-chatbot-error role="alert" hidden></p>
+        <button class="chatbot-retry" type="button" data-chatbot-retry hidden>Retry last message</button>
+        <p class="chatbot-typing" data-chatbot-typing aria-live="polite" hidden>Assistant is responding…</p>
+        <form class="chatbot-composer" data-chatbot-form>
+            {% csrf_token %}
+            <label class="sr-only" for="chatbot-input">Message the academic assistant</label>
+            <textarea id="chatbot-input" name="message" rows="2" maxlength="2000"
+                      placeholder="Ask a question…" required></textarea>
+            <button type="submit" data-chatbot-send>Send</button>
+        </form>
+        <p class="chatbot-disclaimer">
+            Guidance is read-only and does not make academic or support decisions.
+        </p>
+    </section>
+</div>

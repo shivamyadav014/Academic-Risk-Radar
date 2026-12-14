@@ -138,6 +138,10 @@ td {
     background: #fff8f6;
 }
 
+.login-app-shell .main.login-layout {
+    margin-left: 0;
+}
+
 .container.login-layout {
     display: grid;
     width: 100%;
@@ -210,7 +214,7 @@ td {
     left: clamp(16px, 3vw, 38px);
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: center;
 }
 
 .login-photo-arrow,
@@ -230,6 +234,7 @@ td {
     height: 42px;
     min-height: 42px;
     border-radius: 50%;
+    display: none;
 }
 
 .login-photo-arrow:hover {
@@ -321,10 +326,34 @@ td {
     background: #fbf1ef;
 }
 
+.login-shell--recovery {
+    width: min(620px, 100%);
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0 auto;
+}
+
+.login-shell--recovery .login-panel {
+    min-height: 0;
+}
+
+.login-recovery-back {
+    display: inline-flex;
+    margin-top: 16px;
+    color: #a64b22;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.login-recovery-back:hover { text-decoration: underline; }
+.login-recovery-back:focus-visible { outline: 3px solid #a64b22; outline-offset: 3px; }
+
 .login-brand {
     display: flex;
     width: min(100%, 560px);
     align-items: center;
+    justify-content: center;
     gap: 14px;
     margin: 0 auto 30px;
     color: #17191d;
@@ -332,7 +361,7 @@ td {
 }
 
 .login-brand .brand-logo {
-    width: 70px;
+    width: 140px;
 }
 
 .login-brand-copy {
@@ -343,7 +372,7 @@ td {
 .login-brand-copy strong {
     display: block;
     color: #141519;
-    font-size: clamp(21px, 2.2vw, 30px);
+    font-size: clamp(23px, 2.4vw, 32px);
     font-weight: 850;
     letter-spacing: -.055em;
     line-height: 1;
@@ -482,6 +511,21 @@ td {
 
 .login-input-shell--username {
     background: #fbf1f0;
+}
+
+.login-input-shell--username input:-webkit-autofill,
+.login-input-shell--username input:-webkit-autofill:hover,
+.login-input-shell--username input:-webkit-autofill:focus,
+.login-input-shell--username input:-webkit-autofill:active {
+    -webkit-box-shadow: 0 0 0 1000px #fbf1f0 inset;
+    -webkit-text-fill-color: #222832;
+    caret-color: #222832;
+}
+
+.login-input-shell--username input:autofill {
+    background: #fbf1f0;
+    color: #222832;
+    caret-color: #222832;
 }
 
 .login-input-shell--password {
@@ -672,11 +716,15 @@ td {
     }
 
     .login-brand .brand-logo {
-        width: 58px;
+        width: 120px;
+    }
+
+    .login-brand {
+        gap: 8px;
     }
 
     .login-brand-copy strong {
-        font-size: clamp(18px, 5.2vw, 24px);
+        font-size: clamp(19px, 5.2vw, 24px);
     }
 
     .login-brand-copy small {

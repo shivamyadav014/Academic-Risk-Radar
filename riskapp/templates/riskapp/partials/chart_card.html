@@ -4,11 +4,15 @@
 <section class="chart-card" aria-labelledby="{{ chart_id }}-title">
     <header class="chart-card__header">
         <h2 id="{{ chart_id }}-title">{{ chart_title }}</h2>
-        <button class="button button-secondary chart-card__table-toggle" type="button" aria-controls="{{ chart_id }}-table" aria-expanded="false">{{ copy.chart.view_as_table }}</button>
+        <button class="button button-secondary chart-card__table-toggle" type="button" aria-controls="{{ chart_id }}-table" aria-expanded="false" data-show-label="{{ copy.chart.view_as_table }}" data-hide-label="{{ copy.chart.hide_table }}">{{ copy.chart.view_as_table }}</button>
     </header>
-    <div class="chart-card__visual" role="img" aria-label="{{ chart_description }}">
-        <canvas id="{{ chart_id }}" data-chart-source="{{ payload_id }}" aria-hidden="true"></canvas>
-    </div>
+    {% if chart_empty_message and not chart_has_data %}
+        <p class="chart-card__empty" role="status">{{ chart_empty_message }}</p>
+    {% else %}
+        <div class="chart-card__visual" role="img" aria-label="{{ chart_description }}">
+            <canvas id="{{ chart_id }}" data-chart-source="{{ payload_id }}" aria-hidden="true"></canvas>
+        </div>
+    {% endif %}
     {{ chart_data|json_script:payload_id }}
     <div class="chart-card__table" id="{{ chart_id }}-table" hidden>
         <table>

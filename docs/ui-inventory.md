@@ -460,7 +460,7 @@ Status is feature presence in source/UI, not a test result. Backend and test nam
 | Section 9: alert volume and SLA compliance | IMPLEMENTED | dashboard aggregates | HoD/Dean dashboard | `test_hod_dashboard_contains_only_department_students` | — |
 | Section 9: user and role administration | IMPLEMENTED | admin user handlers/forms | User accounts | `test_admin_can_update_institution_account_role`; `test_admin_can_assign_and_clear_a_students_primary_mentor` | — |
 | Section 9: audit filters/export | IMPLEMENTED | audit log handlers | Audit trail | `test_audit_log_filters_are_applied_to_the_export` | Export content not downloaded here |
-| Section 10: risk distribution by course/programme/semester/department | PARTIAL | analytics aggregation | Analytics | `test_analytics_filters_and_exports_only_the_role_scoped_results` | All requested groupings were not independently verified |
+| Section 10: risk distribution by course/programme/semester/department | PARTIAL | Course/programme/department analytics remain; semester risk attribution is pending reliable term mapping | Analytics | `test_semester_is_not_used_to_attribute_or_filter_risk_exports` | Semester academic-performance reporting remains separate |
 | Section 10: trend over time | IMPLEMENTED | trend service/analytics | Analytics and dashboards | `test_rolling_window_lag_and_sudden_drop_use_expected_values` | — |
 | Section 10: mentor response and closure | IMPLEMENTED | alert metrics | HoD dashboard | `test_hod_dashboard_contains_only_department_students` | — |
 | Section 10: intervention outcomes | PARTIAL | intervention effectiveness logic | Student detail/analytics | `test_intervention_effectiveness_uses_band_improvement_not_score_reduction` | No complete outcome-analysis UI verified |

@@ -9,6 +9,7 @@ and production-grade backing services.
 | Variable | Purpose and default |
 | --- | --- |
 | `DJANGO_DEBUG` | `false` by default in Django; Compose example sets `true` for local demo use only. |
+| `PROTOTYPE_MODE` | Shows a persistent notice that seeded data is synthetic and integrations require separate verification; defaults to the `DJANGO_DEBUG` value. |
 | `DJANGO_SECRET_KEY` | Django signing key; development has a fallback, production requires a supplied secret. |
 | `MFA_ENCRYPTION_KEY` | Fernet key for TOTP secrets; required in production and by Compose. |
 | `DJANGO_ALLOWED_HOSTS` | Comma-separated hostnames; default `localhost,127.0.0.1`. |
@@ -32,9 +33,10 @@ and production-grade backing services.
 | `DATA_RETENTION_YEARS` | Academic-data purge age; default `7`, must be positive and approved by the institution. |
 | `PRIVACY_NOTICE_VERSION`, `PRIVACY_NOTICE_TEXT` | Version and content of the displayed privacy notice. |
 | `ALERT_ACK_SLA_HOURS` | Mentor acknowledgement deadline; default `48` hours. |
+| `INBOX_FLAG_ESCALATION_HOURS` | Default `48` hours before an unacknowledged mentor flag is sent to the HoD, and before an unacknowledged HoD case is escalated to the Dean. |
 | `DJANGO_EMAIL_BACKEND` | Defaults to Django's console backend; configure a production backend to deliver mail. |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | SMTP connection settings; port defaults to `587`. |
-| `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL` | SMTP TLS defaults to `true`; sender defaults to `risk-radar@localhost`. |
+| `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `DEFAULT_FROM_EMAIL` | SMTP STARTTLS defaults to `true`; implicit SSL defaults to `false`; sender defaults to `risk-radar@localhost`. Use only one TLS mode. |
 | `LOG_LEVEL` | Root logger level; default `INFO`. |
 | `SENTRY_DSN` | Optional Sentry endpoint; empty disables Sentry. |
 | `SENTRY_ENVIRONMENT` | Sentry environment; defaults to `development` in debug and `production` otherwise. |
@@ -48,6 +50,34 @@ and production-grade backing services.
 Compose also sets the database, Redis, and Celery service hostnames internally.
 Do not copy those container-only values into a host-native process unless the
 services are reachable at those names.
+
+Password recovery uses Django's built-in one-time reset tokens, which expire
+after one hour. The default local console email backend writes the reset link
+to the Django server terminal; configure a real email backend and SMTP
+credentials in the deployment secret store to deliver links to users.
+For Gmail SMTP, use `smtp.gmail.com`, port `465` with SSL enabled and STARTTLS
+disabled, or port `587` with STARTTLS enabled and SSL disabled. Use a Google App
+Password as `EMAIL_HOST_PASSWORD` (not the normal account password). Native
+Windows development reads the email settings above from the project `.env`;
+restart Django after changing them.
+
+For Gmail, the authenticated account and `DEFAULT_FROM_EMAIL` address must
+match. Startup validation rejects conflicting TLS flags, an unsupported Gmail
+port/mode combination, missing SMTP credentials, or a mismatched sender. These
+checks cannot determine whether the configured password is a valid, active
+Google App Password; that credential must be generated for the account and
+stored in the deployment secret store. Password-reset SMTP authentication,
+connection/login, and delivery failures are logged by category and exception
+type only; recipients, passwords, and reset tokens are not included. Failed
+delivery keeps the same generic completion response to prevent account
+enumeration; that page explicitly does not claim that email delivery was
+confirmed.
+
+The former redirect-after-failure behavior came from Django's built-in
+`PasswordResetForm.send_mail`, which caught and suppressed email exceptions.
+The existing reset view and token flow are retained; its diagnostic form now
+logs expected transport failures safely and preserves the non-disclosing
+completion response.
 
 Generate a Fernet key for a local development `.env` with:
 

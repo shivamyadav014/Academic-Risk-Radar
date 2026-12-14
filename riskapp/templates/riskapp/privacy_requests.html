@@ -5,7 +5,6 @@
 {% block content %}
 <section class="page-heading">
     <div>
-        <p class="eyebrow">Privacy controls</p>
         <h1>{% if is_admin %}Privacy requests{% else %}My data &amp; privacy{% endif %}</h1>
         <p class="page-description">
             {% if is_admin %}
@@ -45,6 +44,8 @@
                                 <input type="checkbox" name="confirm_erasure" value="yes">
                                 I reviewed the request and confirm permanent erasure.
                             </label>
+                            <label for="confirm-subject-{{ item.pk }}">Type the student's registration number ({{ item.requester.student_profile.student_id|default:item.subject_reference }})</label>
+                            <input id="confirm-subject-{{ item.pk }}" type="text" name="confirm_subject" autocomplete="off">
                             <button type="submit" name="status" value="fulfilled" data-confirm="Permanently erase all linked student records and the account? This cannot be undone.">Permanently erase student data</button>
                         </form>
                         {% else %}
@@ -63,38 +64,86 @@
 {% else %}
 <section class="card">
     <h2>Download your information</h2>
-    <p>Export includes your account and linked student profile, course enrolments, attendance, assessments, assignments, LMS activity, support history, and mentoring actions.</p>
+    <p class="privacy-export-note">Includes your account, academic records, support history, student notes, action progress, requests, and data review records. It excludes other students' data and mentor-only private staff notes.</p>
     <a class="button button-primary" href="{% url 'export_my_student_data' %}">Download my data (JSON)</a>
+    <p class="muted privacy-rate-limit">Limit: 5 downloads per hour.</p>
 </section>
 
 <section class="card">
     <h2>Request erasure</h2>
+    {% if open_request and open_request_obj %}
+    <div class="privacy-status-card" role="status">
+        <p><strong>Requested on {{ open_request_obj.requested_at_display }}</strong></p>
+        <span class="status-pill status-pill--pending">Pending review</span>
+        {% if open_request_obj.status == 'requested' %}
+        <form id="withdraw-erasure-form" method="post" action="{% url 'withdraw_privacy_request' open_request_obj.pk %}">
+            {% csrf_token %}
+            <button class="button button-secondary" type="button" data-modal-target="withdraw-erasure-dialog">Withdraw request</button>
+        </form>
+        {% else %}
+        <p class="muted">An administrator has started review. Contact support to change this request.</p>
+        {% endif %}
+    </div>
+    {% else %}
     <p>Requests are reviewed by your institution administrator. If fulfilled, your linked student record, academic inputs, support history, mentoring actions, and account will be permanently deleted. Immutable audit entries are retained.</p>
-    <form method="post">
+    <form method="post" id="erasure-request-form">
         {% csrf_token %}
-        <label>
-            <input type="checkbox" name="confirm_request" value="yes" required>
-            I understand this request requires administrator review and may permanently remove linked records if fulfilled.
+        <input type="hidden" name="confirm_request" value="yes">
+        <label class="privacy-checkbox">
+            <input type="checkbox" name="request_acknowledged" value="yes" required>
+            <span>I understand this erasure request requires administrator review.</span>
         </label>
-        <button type="submit" {% if open_request %}disabled{% endif %}>Submit erasure request</button>
-        {% if open_request %}<p role="status">You already have an open erasure request.</p>{% endif %}
+        <button class="button button-primary" type="button" data-modal-target="request-erasure-dialog">Submit erasure request</button>
     </form>
+    {% endif %}
 </section>
 
 <section class="card">
     <h2>Your requests</h2>
     {% if privacy_requests %}
-    <ul>
+    <ul class="privacy-request-list">
         {% for item in privacy_requests %}
         <li>
-            <strong>{{ item.get_status_display }}</strong> · {{ item.created_at|date:'Y-m-d H:i' }}
-            {% if item.review_note %}<br><span class="muted">{{ item.review_note }}</span>{% endif %}
+            {% if item.status_label == 'Pending review' %}
+            <span class="status-pill status-pill--pending">{{ item.status_label }}</span>
+            {% elif item.status_label == 'Approved' %}
+            <span class="status-pill status-pill--approved">{{ item.status_label }}</span>
+            {% elif item.status_label == 'Declined' %}
+            <span class="status-pill status-pill--declined">{{ item.status_label }}</span>
+            {% else %}
+            <span class="status-pill status-pill--withdrawn">{{ item.status_label }}</span>
+            {% endif %}
+            <p><strong>Requested:</strong> {{ item.requested_at_display }}</p>
+            <p><strong>Decided:</strong> {{ item.decided_at_display }}</p>
+            {% if item.review_note %}<p><strong>Admin note:</strong> {{ item.review_note }}</p>{% endif %}
         </li>
         {% endfor %}
     </ul>
     {% else %}
-    <p class="empty-state">You have not submitted a privacy request.</p>
+    <p class="empty-state">You have not made any requests.</p>
     {% endif %}
 </section>
+
+<dialog class="confirm-modal" id="request-erasure-dialog" aria-labelledby="request-erasure-title">
+    <div class="confirm-modal__content">
+        <h2 id="request-erasure-title">Confirm erasure request</h2>
+        <p>This asks an administrator to permanently delete your account and linked records. Audit entries are kept. You can withdraw the request until it is reviewed.</p>
+        <div class="confirm-modal__actions">
+            <button class="button button-secondary" type="button" data-dialog-cancel>Cancel</button>
+            <button class="button button-primary" type="submit" form="erasure-request-form">Request erasure</button>
+        </div>
+    </div>
+</dialog>
+
+<dialog class="confirm-modal" id="withdraw-erasure-dialog" aria-labelledby="withdraw-erasure-title">
+    <div class="confirm-modal__content">
+        <h2 id="withdraw-erasure-title">Withdraw erasure request?</h2>
+        <p>Your request will be withdrawn and kept in your request history.</p>
+        <div class="confirm-modal__actions">
+            <button class="button button-secondary" type="button" data-dialog-cancel>Cancel</button>
+            <button class="button button-primary" type="submit" form="withdraw-erasure-form">Withdraw request</button>
+        </div>
+    </div>
+</dialog>
 {% endif %}
 {% endblock %}

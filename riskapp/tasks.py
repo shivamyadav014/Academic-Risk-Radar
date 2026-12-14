@@ -1,10 +1,12 @@
+import logging
+import smtplib
 from datetime import timedelta
 
 from celery import shared_task
 from django.conf import settings
 from django.core.mail import send_mail
 from django.db import transaction
-from django.db.models import Count, Max, Q
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from alerts.models import Alert
@@ -14,6 +16,8 @@ from scoring.models import RiskSnapshot
 
 from .models import NotificationPreference
 from .services import create_in_app_notification, record_audit
+
+logger = logging.getLogger(__name__)
 
 
 @shared_task
@@ -113,6 +117,49 @@ def send_alert_notifications() -> dict[str, int]:
     return {'emails_sent': sent}
 
 
+def _send_alert_escalation_to_hods(alert) -> int:
+    from .inbox import _create_inbox_message, _role_users
+    from .models import Message
+
+    department = alert.student.department or alert.mentor.department
+    hods = _role_users('hod', alert.student.institution_id, department)
+    if not department:
+        hods = hods.filter(profile__department='')
+    group_key = f'unacknowledged-alert-{alert.pk}'
+    created = 0
+    for recipient in hods:
+        if Message.objects.filter(
+            recipient=recipient,
+            category='escalated_cases',
+            group_key=group_key,
+        ).exists():
+            continue
+        message = _create_inbox_message(
+            recipient,
+            None,
+            'escalated_cases',
+            'A support case needs department review',
+            (
+                'A support case has been waiting for mentor acknowledgement beyond the '
+                'configured service level. Please review and record the next step.'
+            ),
+            related=alert.student,
+            group_key=group_key,
+            mandatory=True,
+            institution_id=alert.student.institution_id,
+        )
+        create_in_app_notification(
+            recipient,
+            'escalation',
+            'A support case needs department review',
+            'A support case is waiting for your department review.',
+            alert=alert,
+            inbox_message=message,
+        )
+        created += 1
+    return created
+
+
 @shared_task
 def escalate_overdue_alerts() -> dict[str, int]:
     now = timezone.now()
@@ -134,25 +181,22 @@ def escalate_overdue_alerts() -> dict[str, int]:
             recipients = recipients_query.values_list('user__email', flat=True)
             addresses = list(recipients)
             if addresses:
-                send_mail(
-                    subject='Aapke liye naya message hai',
-                    message=f'Aapke liye naya message hai.\nSign in: {settings.INBOX_LOGIN_URL}',
-                    from_email=settings.DEFAULT_FROM_EMAIL,
-                    recipient_list=addresses,
-                    fail_silently=False,
-                )
-                notified += len(addresses)
-                for profile in recipients_query.select_related('user').iterator():
-                    create_in_app_notification(
-                        profile.user,
-                        'escalation',
-                        'Mentor alert acknowledgement overdue',
-                        (
-                            f'Alert {alert.pk} for {alert.student.name} was not acknowledged '
-                            'within the configured SLA.'
-                        ),
-                        alert=alert,
+                try:
+                    send_mail(
+                        subject='Aapke liye naya message hai',
+                        message=f'Aapke liye naya message hai.\nSign in: {settings.INBOX_LOGIN_URL}',
+                        from_email=settings.DEFAULT_FROM_EMAIL,
+                        recipient_list=addresses,
+                        fail_silently=False,
                     )
+                except (OSError, smtplib.SMTPException):
+                    logger.exception(
+                        'Could not email overdue alert escalation to HODs',
+                        extra={'alert_id': alert.pk},
+                    )
+                else:
+                    notified += len(addresses)
+            _send_alert_escalation_to_hods(alert)
             alert.status = Alert.STATUS_ESCALATED
             alert.escalated_at = now
             alert.save(update_fields=['status', 'escalated_at'])
@@ -174,9 +218,6 @@ def escalate_overdue_alerts() -> dict[str, int]:
 
 @shared_task
 def escalate_unacknowledged_inbox_flags() -> dict[str, int]:
-    from .inbox import _create_inbox_message, _role_users
-    from .models import Message
-
     now = timezone.now()
     cutoff = now - timedelta(hours=settings.INBOX_FLAG_ESCALATION_HOURS)
     escalated = 0
@@ -188,36 +229,19 @@ def escalate_unacknowledged_inbox_flags() -> dict[str, int]:
             created_at__lte=cutoff,
         ).select_related('student', 'mentor')
         for alert in flags.iterator():
-            recipients = _role_users(
-                'hod',
-                alert.student.institution_id,
-                alert.student.department or alert.mentor.department,
-            )
-            if not recipients.exists():
-                continue
-            created_for_alert = 0
-            for recipient in recipients:
-                exists = Message.objects.filter(
-                    recipient=recipient,
-                    category='escalated_cases',
-                    group_key=f'unacknowledged-alert-{alert.pk}',
-                ).exists()
-                if exists:
-                    continue
-                _create_inbox_message(
-                    recipient,
-                    None,
-                    'escalated_cases',
-                    'A support case needs department review',
-                    (
-                        'A support case has been waiting for mentor acknowledgement. '
-                        'Please review the next supportive step.'
-                    ),
-                    related=alert.student,
-                    group_key=f'unacknowledged-alert-{alert.pk}',
-                    institution_id=alert.student.institution_id,
+            created_for_alert = _send_alert_escalation_to_hods(alert)
+            if not created_for_alert:
+                from .inbox import _role_users
+
+                hods = _role_users(
+                    'hod',
+                    alert.student.institution_id,
+                    alert.student.department or alert.mentor.department,
                 )
-                created_for_alert += 1
+                if not (alert.student.department or alert.mentor.department):
+                    hods = hods.filter(profile__department='')
+                if not hods.exists():
+                    continue
             alert.status = Alert.STATUS_ESCALATED
             alert.escalated_at = now
             alert.save(update_fields=['status', 'escalated_at'])
@@ -232,8 +256,74 @@ def escalate_unacknowledged_inbox_flags() -> dict[str, int]:
 
 
 @shared_task
+def escalate_unacknowledged_hod_cases() -> dict[str, int]:
+    from .inbox import _create_inbox_message, _role_users
+    from .models import Message
+
+    now = timezone.now()
+    cutoff = now - timedelta(hours=settings.INBOX_FLAG_ESCALATION_HOURS)
+    escalated = 0
+    messages_created = 0
+    with transaction.atomic():
+        hod_messages = Message.objects.select_for_update().filter(
+            category='escalated_cases',
+            group_key__startswith='unacknowledged-alert-',
+            acknowledged_at__isnull=True,
+            action_state='',
+            created_at__lte=cutoff,
+            institution__isnull=False,
+            recipient__is_active=True,
+            recipient__profile__role='hod',
+        )
+        for hod_message in hod_messages.iterator():
+            group_key = f'unacknowledged-hod-case-{hod_message.pk}'
+            deans = _role_users('dean', hod_message.institution_id)
+            if not deans.exists():
+                continue
+            for dean in deans:
+                if Message.objects.filter(
+                    recipient=dean,
+                    category='repeated_breaches',
+                    group_key=group_key,
+                ).exists():
+                    continue
+                message = _create_inbox_message(
+                    dean,
+                    None,
+                    'repeated_breaches',
+                    'A department case needs leadership review',
+                    (
+                        'A support case sent to a department head has remained '
+                        'unacknowledged beyond the configured review period. Please '
+                        'follow up with the department head.'
+                    ),
+                    group_key=group_key,
+                    mandatory=True,
+                    institution_id=hod_message.institution_id,
+                )
+                create_in_app_notification(
+                    dean,
+                    'escalation',
+                    'A department case needs leadership review',
+                    'A department support case is waiting for leadership review.',
+                    inbox_message=message,
+                )
+                messages_created += 1
+            hod_message.action_state = 'escalated_to_dean'
+            hod_message.save(update_fields=['action_state'])
+            record_audit(
+                'inbox.hod_case_escalated_to_dean',
+                details={'message_id': hod_message.pk},
+                institution_id=hod_message.institution_id,
+            )
+            escalated += 1
+    return {'escalated': escalated, 'messages_created': messages_created}
+
+
+@shared_task
 def send_follow_up_reminders() -> dict[str, int]:
     due = Intervention.objects.filter(
+        status__in=(Intervention.STATUS_PLANNED, Intervention.STATUS_FOLLOW_UP),
         followed_up_at__isnull=True,
         follow_up_due_at__lte=timezone.now(),
         reminder_sent_at__isnull=True,
@@ -276,18 +366,22 @@ def send_scheduled_department_reports() -> dict[str, int]:
             institution_id=profile.institution_id,
             department=profile.department,
         )
-        latest_snapshot_ids = RiskSnapshot.objects.filter(
+        latest_snapshots = RiskSnapshot.objects.filter(
             student__in=students,
-        ).order_by().values('student_id').annotate(
-            latest_id=Max('pk'),
-        ).values('latest_id')
+        ).latest_per_student()
+        scored_snapshots = latest_snapshots.filter(
+            status=RiskSnapshot.STATUS_SCORED,
+        )
         distribution = dict(
-            RiskSnapshot.objects.filter(pk__in=latest_snapshot_ids)
+            scored_snapshots
             .values('band')
             .annotate(student_count=Count('pk'))
             .values_list('band', 'student_count')
         )
-        total_students = sum(distribution.values())
+        total_students = scored_snapshots.count()
+        insufficient_students = latest_snapshots.filter(
+            status=RiskSnapshot.STATUS_INSUFFICIENT_DATA,
+        ).count()
         band_lines = [
             f'{label}: {distribution.get(band, 0)}'
             for band, label in RiskSnapshot.RISK_BANDS
@@ -296,7 +390,8 @@ def send_scheduled_department_reports() -> dict[str, int]:
             subject=f'Weekly Academic Risk Radar report: {profile.department}',
             message='\n'.join([
                 f'{profile.department} department weekly summary',
-                f'Students with a current assessment: {total_students}',
+                f'Students with a current risk score: {total_students}',
+                f'Students with insufficient current data: {insufficient_students}',
                 *band_lines,
                 '',
                 f'Sign in to review the department dashboard: {settings.INBOX_LOGIN_URL}',

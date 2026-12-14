@@ -22,7 +22,7 @@ def score_cohort(
         else institution_ids_with_students()
     )
     base_key = run_key or f'nightly:{timezone.localdate().isoformat()}'
-    totals = {'scored': 0, 'skipped': 0, 'alerts': 0}
+    totals = {'scored': 0, 'insufficient': 0, 'skipped': 0, 'alerts': 0}
     run_ids = []
     for tenant_id in institution_ids:
         tenant_key = tenant_id if tenant_id is not None else 'unassigned'

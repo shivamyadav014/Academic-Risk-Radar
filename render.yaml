@@ -1,3 +1,4 @@
+
 databases:
   - name: academic-risk-radar-db
     databaseName: academic_risk_radar
@@ -6,6 +7,15 @@ databases:
     region: singapore
 
 services:
+  # Redis for Django cache and Celery
+  - type: keyvalue
+    name: academic-risk-radar-redis
+    plan: 256mb
+    region: singapore
+    ipAllowList: []
+    maxmemoryPolicy: noeviction
+
+  # Django Web Service
   - type: web
     name: academic-risk-radar
     runtime: python
@@ -22,9 +32,133 @@ services:
         generateValue: true
       - key: MFA_ENCRYPTION_KEY
         sync: false
+      - key: AI_ASSISTANT_ENABLED
+        value: "true"
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-5-mini
+      - key: AI_ASSISTANT_TIMEOUT_SECONDS
+        value: "20"
+      - key: OPENAI_MAX_OUTPUT_TOKENS
+        value: "512"
+      - key: CHATBOT_RETENTION_DAYS
+        value: "90"
       - key: DJANGO_ALLOWED_HOSTS
         value: academic-risk-radar.onrender.com
       - key: DATABASE_URL
         fromDatabase:
           name: academic-risk-radar-db
           property: connectionString
+      - key: CELERY_BROKER_URL
+        fromService:
+          name: academic-risk-radar-redis
+          type: keyvalue
+          property: connectionString
+      - key: CELERY_RESULT_BACKEND
+        fromService:
+          name: academic-risk-radar-redis
+          type: keyvalue
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: academic-risk-radar-redis
+          type: keyvalue
+          property: connectionString
+      - key: DJANGO_EMAIL_BACKEND
+        value: django.core.mail.backends.smtp.EmailBackend
+      - key: EMAIL_HOST
+        sync: false
+      - key: EMAIL_PORT
+        value: "587"
+      - key: EMAIL_HOST_USER
+        sync: false
+      - key: EMAIL_HOST_PASSWORD
+        sync: false
+      - key: EMAIL_USE_TLS
+        value: "true"
+      - key: EMAIL_USE_SSL
+        value: "false"
+      - key: DEFAULT_FROM_EMAIL
+        sync: false
+
+  # Celery Worker
+  - type: worker
+    name: academic-risk-radar-worker
+    runtime: docker
+    region: singapore
+    plan: 0.5c-512mb
+    dockerfilePath: ./Dockerfile
+    dockerCommand: celery -A academic_risk_radar worker --loglevel=INFO --concurrency=2
+    envVars: &celery-env
+      - key: DJANGO_DEBUG
+        value: "false"
+      - key: DJANGO_SECRET_KEY
+        fromService:
+          name: academic-risk-radar
+          type: web
+          envVarKey: DJANGO_SECRET_KEY
+      - key: MFA_ENCRYPTION_KEY
+        fromService:
+          name: academic-risk-radar
+          type: web
+          envVarKey: MFA_ENCRYPTION_KEY
+      - key: DJANGO_ALLOWED_HOSTS
+        value: academic-risk-radar.onrender.com
+      - key: DATABASE_URL
+        fromDatabase:
+          name: academic-risk-radar-db
+          property: connectionString
+      - key: CELERY_BROKER_URL
+        fromService:
+          name: academic-risk-radar-redis
+          type: keyvalue
+          property: connectionString
+      - key: CELERY_RESULT_BACKEND
+        fromService:
+          name: academic-risk-radar-redis
+          type: keyvalue
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          name: academic-risk-radar-redis
+          type: keyvalue
+          property: connectionString
+      - key: DJANGO_EMAIL_BACKEND
+        value: django.core.mail.backends.smtp.EmailBackend
+      - key: EMAIL_HOST
+        fromService:
+          name: academic-risk-radar
+          type: web
+          envVarKey: EMAIL_HOST
+      - key: EMAIL_PORT
+        value: "587"
+      - key: EMAIL_HOST_USER
+        fromService:
+          name: academic-risk-radar
+          type: web
+          envVarKey: EMAIL_HOST_USER
+      - key: EMAIL_HOST_PASSWORD
+        fromService:
+          name: academic-risk-radar
+          type: web
+          envVarKey: EMAIL_HOST_PASSWORD
+      - key: EMAIL_USE_TLS
+        value: "true"
+      - key: EMAIL_USE_SSL
+        value: "false"
+      - key: DEFAULT_FROM_EMAIL
+        fromService:
+          name: academic-risk-radar
+          type: web
+          envVarKey: DEFAULT_FROM_EMAIL
+
+  # Celery Beat - keep only ONE instance
+  - type: worker
+    name: academic-risk-radar-beat
+    runtime: docker
+    region: singapore
+    plan: 0.5c-512mb
+    dockerfilePath: ./Dockerfile
+    dockerCommand: celery -A academic_risk_radar beat --loglevel=INFO
+    envVars: *celery-env

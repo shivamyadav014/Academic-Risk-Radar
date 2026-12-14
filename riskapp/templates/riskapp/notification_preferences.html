@@ -19,7 +19,7 @@
         <label><input type="checkbox" name="email_enabled" {% if preference.email_enabled %}checked{% endif %}> Receive email notifications</label>
         <label>Email frequency
             <select name="digest_frequency">
-                {% for value, label in preference.FREQUENCY_CHOICES %}
+                {% for value, label in preference.FREQUENCIES %}
                     <option value="{{ value }}" {% if preference.digest_frequency == value %}selected{% endif %}>{{ label }}</option>
                 {% endfor %}
             </select>

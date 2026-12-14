@@ -1,0 +1,89 @@
+{% extends "riskapp/base.html" %}
+{% load i18n static %}
+{% block title %}{% trans "My assessments" %} · Academic Risk Radar{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="{% static 'riskapp/css/assessments.css' %}?v=assessments-3">
+<div class="asm">
+  <p class="asm-eyebrow">{% trans "Your academic workspace" %}</p>
+  <h1>{% trans "My assessments" %}</h1>
+  <p class="asm-sub">{% trans "Published internal assessment results by course." %}</p>
+  <div class="asm-note">{% trans "Your information is private to your account and assigned support team. Academic indicators are not disciplinary or eligibility decisions." %}</div>
+
+  <div class="asm-kpis">
+    <div class="asm-card"><b>{{ k.avg }}%</b><span>{% trans "Average score" %}</span></div>
+    <div class="asm-card"><b>{{ k.best }}%</b><span>{% trans "Best result" %}</span></div>
+    <div class="asm-card"><b>{% if k.change is None %}—{% else %}{{ k.change|stringformat:"+d" }} pts{% endif %}</b><span>{% trans "Last 4 vs previous 4" %}</span></div>
+    <div class="asm-card"><b>{{ k.below }}</b><span>{% blocktrans with threshold=orange_min %}Results below {{ threshold }}%{% endblocktrans %}</span></div>
+  </div>
+
+  <div class="asm-row2">
+    <section class="asm-card" aria-labelledby="h-tr">
+      <div class="asm-head"><h2 id="h-tr">{% trans "Score trend" %}</h2><span class="asm-sub sm">{{ chart.range }}</span></div>
+      <div class="asm-canvas"><canvas id="asmChart" role="img" aria-label="{% trans 'Score trend by course' %}"></canvas></div>
+      <div class="asm-course-key" id="asmCourseKey" aria-label="{% trans 'Course line key' %}"></div>
+      <p class="asm-sub sm">{% trans "One line per course, dot colour shows the band." %}</p>
+    </section>
+
+    <section class="asm-card" aria-labelledby="h-in">
+      <h2 id="h-in">{% trans "Assistant insights" %}</h2>
+      {% for insight in insights %}<div class="asm-ins"><b>{{ insight.title }}</b>{{ insight.text }}</div>
+      {% empty %}<p class="asm-sub">{% trans "Nothing unusual in your recent results." %}</p>{% endfor %}
+      <div class="asm-acts">
+        <a class="asm-btn" href="{% url 'student_mentoring' %}">{% trans "Request mentoring" %}</a>
+        <a class="asm-btn o" href="{% url 'student_planner' %}">{% trans "Build study plan" %}</a>
+      </div>
+    </section>
+  </div>
+
+  <div class="asm-row2">
+    <section class="asm-card" aria-labelledby="h-re">
+      <div class="asm-head">
+        <h2 id="h-re">{% trans "Internal assessment results" %} <span class="asm-sub sm" id="asmCount"></span></h2>
+        <div class="asm-tools">
+          <input id="asmQ" type="search" placeholder="{% trans 'Search assessment or course…' %}" aria-label="{% trans 'Search' %}">
+          <select id="asmSort" aria-label="{% trans 'Sort' %}">
+            <option value="d">{% trans "Newest first" %}</option><option value="a">{% trans "Oldest first" %}</option>
+            <option value="l">{% trans "Lowest score" %}</option><option value="h">{% trans "Highest score" %}</option>
+          </select>
+        </div>
+      </div>
+      <div class="asm-chips" id="asmChips">
+        <button type="button" class="on" data-c="">{% trans "All" %}</button>
+        {% for course_code in course_codes %}<button type="button" data-c="{{ course_code }}">{{ course_code }}</button>{% endfor %}
+      </div>
+      <div class="asm-tw"><table id="asmTable">
+        <thead><tr><th>{% trans "Course" %}</th><th>{% trans "Assessment" %}</th><th>{% trans "Score" %}</th><th>{% trans "Level" %}</th><th>{% trans "Change" %}</th><th>{% trans "Published" %}</th></tr></thead>
+        <tbody>
+        {% for row in history %}
+          <tr data-course="{{ row.course_code }}" data-text="{{ row.course_code|lower }} {{ row.course_name|lower }} {{ row.title|lower }}" data-pct="{{ row.pct }}" data-date="{{ row.published_on|date:'Y-m-d' }}">
+            <td><b>{{ row.course_code }}</b><br><span class="asm-sub sm">{{ row.course_name }}</span></td>
+            <td>{{ row.title }}{% if not row.current %} <span class="asm-old">{% trans "earlier term" %}</span>{% endif %}</td>
+            <td>{{ row.score|floatformat:"-1" }} / {{ row.max_score|floatformat:"-1" }}<div class="asm-bar"><i class="{{ row.band }}" style="width:{{ row.pct }}%"></i></div></td>
+            <td><span class="asm-pill {{ row.band }}">{{ row.label }}</span></td>
+            <td><span class="asm-change {{ row.delta_style }}">{{ row.delta_text }}</span></td>
+            <td>{{ row.published_on|date:"M j, Y" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="asm-sub">{% trans "No assessment results have been recorded yet." %}</td></tr>
+        {% endfor %}
+        </tbody></table></div>
+    </section>
+
+    <section class="asm-card" aria-labelledby="h-bc">
+      <h2 id="h-bc">{% trans "By course" %}</h2>
+      {% for course in courses %}
+      <div class="asm-course"><div><b>{{ course.code }}</b><br><span class="asm-sub sm">{{ course.name }} · {{ course.count }} {% trans "results" %}</span></div>
+        <div class="asm-cavg"><b class="{{ course.band }}">{{ course.avg }}%</b><div class="asm-bar"><i class="{{ course.band }}" style="width:{{ course.avg }}%"></i></div></div></div>
+      {% empty %}
+        <p class="asm-sub">{% trans "Course summaries will appear after results are recorded for this term." %}</p>
+      {% endfor %}
+    </section>
+  </div>
+</div>
+{{ chart|json_script:"asm-chart-data" }}
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/date-fns/4.4.0/cdn.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-adapter-date-fns/3.0.0/chartjs-adapter-date-fns.min.js"></script>
+<script defer src="{% static 'riskapp/js/assessments.js' %}?v=assessments-4"></script>
+{% endblock %}

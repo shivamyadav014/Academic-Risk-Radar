@@ -1,9 +1,10 @@
 from django.conf import settings
-from django.urls import path
+from django.contrib.auth import views as auth_views
+from django.urls import path, reverse_lazy
 
 from . import views
 from .auth_views import InstitutionLoginView
-from .forms import RateLimitedAuthenticationForm
+from .forms import DiagnosticPasswordResetForm, RateLimitedAuthenticationForm
 from .inbox import (
     delete_inbox_message,
     inbox_message_action,
@@ -15,6 +16,33 @@ from .inbox import (
 )
 from .mfa_views import challenge_totp, setup_totp
 from .oidc_views import oidc_callback, oidc_login
+from .views_assignment_tracker import (
+    assignment_detail,
+    assignment_extension_request,
+    assignment_note,
+    student_assignment_tracker,
+)
+from .views_lms_activity import student_lms_activity
+from .views_my_progress import (
+    student_my_progress,
+    student_progress_intervention_detail,
+    student_progress_snapshot_detail,
+)
+from .views_recommended_actions import (
+    save_recommended_action_note,
+    student_recommended_actions,
+    submit_recommended_action_feedback,
+    update_recommended_action_status,
+)
+from .views_risk_analysis import request_data_review, student_risk_analysis
+from .views_student_assessments import StudentAssessmentsView
+from .views_student_mentoring import (
+    cancel_student_mentoring_request,
+    create_student_mentoring_request,
+    remind_student_mentoring_request,
+    student_mentoring,
+    update_student_mentoring_note,
+)
 
 urlpatterns = [
     path('dev/components/', views.component_gallery, name='component_gallery'),
@@ -32,6 +60,39 @@ urlpatterns = [
         ),
         name='login',
     ),
+    path(
+        'password-reset/',
+        auth_views.PasswordResetView.as_view(
+            template_name='registration/password_reset_form.html',
+            email_template_name='registration/password_reset_email.html',
+            subject_template_name='registration/password_reset_subject.txt',
+            form_class=DiagnosticPasswordResetForm,
+            success_url=reverse_lazy('password_reset_done'),
+        ),
+        name='password_reset',
+    ),
+    path(
+        'password-reset/done/',
+        auth_views.PasswordResetDoneView.as_view(
+            template_name='registration/password_reset_done.html',
+        ),
+        name='password_reset_done',
+    ),
+    path(
+        'reset/<uidb64>/<token>/',
+        auth_views.PasswordResetConfirmView.as_view(
+            template_name='registration/password_reset_confirm.html',
+            success_url=reverse_lazy('password_reset_complete'),
+        ),
+        name='password_reset_confirm',
+    ),
+    path(
+        'reset/complete/',
+        auth_views.PasswordResetCompleteView.as_view(
+            template_name='registration/password_reset_complete.html',
+        ),
+        name='password_reset_complete',
+    ),
     path('mfa/setup/', setup_totp, name='mfa_setup'),
     path('mfa/challenge/', challenge_totp, name='mfa_challenge'),
     path('oidc/login/', oidc_login, name='oidc_login'),
@@ -43,6 +104,11 @@ urlpatterns = [
     path('mentor/interventions/', views.mentor_section, {'section': 'interventions'}, name='mentor_interventions'),
     path('mentor/interventions/create/', views.mentor_record_intervention, name='mentor_record_intervention'),
     path('mentor/sessions/', views.mentor_section, {'section': 'sessions'}, name='mentor_sessions'),
+    path(
+        'mentor/sessions/<int:request_id>/close/',
+        views.mentor_close_session_request,
+        name='mentor_close_session_request',
+    ),
     path('mentor/progress/', views.mentor_section, {'section': 'progress'}, name='mentor_progress'),
     path('mentor/reports/', views.mentor_section, {'section': 'reports'}, name='mentor_reports'),
     path('mentor/profile/', views.mentor_section, {'section': 'profile'}, name='mentor_profile'),
@@ -50,20 +116,70 @@ urlpatterns = [
     path('student/planner/', views.student_portal_section, {'section': 'planner'}, name='student_planner'),
     path('student/planner/calendar.ics', views.student_calendar_export, name='student_calendar_export'),
     path('student/attendance/', views.student_portal_section, {'section': 'attendance'}, name='student_attendance'),
-    path('student/assessments/', views.student_portal_section, {'section': 'assessments'}, name='student_assessments'),
-    path('student/assignments/', views.student_portal_section, {'section': 'assignments'}, name='student_assignments'),
-    path('student/lms/', views.student_portal_section, {'section': 'lms'}, name='student_lms'),
-    path('student/risk-analysis/', views.student_portal_section, {'section': 'risk'}, name='student_risk_analysis'),
+    path('student/assessments/', StudentAssessmentsView.as_view(), name='student_assessments'),
+    path('student/assignments/', student_assignment_tracker, name='student_assignments'),
+    path('student/assignments/<int:assignment_id>/detail/', assignment_detail, name='assignment_detail'),
+    path('student/assignments/<int:assignment_id>/note/', assignment_note, name='assignment_note'),
     path(
-        'student/recommendations/', views.student_portal_section,
-        {'section': 'recommendations'}, name='student_recommendations',
+        'student/assignments/<int:assignment_id>/extension/',
+        assignment_extension_request,
+        name='assignment_extension_request',
     ),
-    path('student/mentoring/', views.student_portal_section, {'section': 'mentoring'}, name='student_mentoring'),
+    path('student/lms/', student_lms_activity, name='student_lms'),
+    path(
+        'student/risk-analysis/data-review/',
+        request_data_review,
+        name='student_data_review_request',
+    ),
+    path('student/risk-analysis/', student_risk_analysis, name='student_risk_analysis'),
+    path('student/recommendations/', student_recommended_actions, name='student_recommendations'),
+    path(
+        'student/recommendations/actions/<int:action_id>/status/',
+        update_recommended_action_status,
+        name='student_recommended_action_status',
+    ),
+    path(
+        'student/recommendations/actions/<int:action_id>/note/',
+        save_recommended_action_note,
+        name='student_recommended_action_note',
+    ),
+    path(
+        'student/recommendations/actions/<int:action_id>/feedback/',
+        submit_recommended_action_feedback,
+        name='student_recommended_action_feedback',
+    ),
+    path('student/mentoring/', student_mentoring, name='student_mentoring'),
+    path('student/mentoring/request/', create_student_mentoring_request, name='student_mentoring_request'),
+    path(
+        'student/mentoring/requests/<int:request_id>/note/',
+        update_student_mentoring_note,
+        name='student_mentoring_note',
+    ),
+    path(
+        'student/mentoring/requests/<int:request_id>/remind/',
+        remind_student_mentoring_request,
+        name='student_mentoring_reminder',
+    ),
+    path(
+        'student/mentoring/requests/<int:request_id>/cancel/',
+        cancel_student_mentoring_request,
+        name='student_mentoring_cancel',
+    ),
     path(
         'student/notifications/', views.student_portal_section,
         {'section': 'notifications'}, name='student_notifications',
     ),
-    path('student/progress/', views.student_portal_section, {'section': 'progress'}, name='student_progress'),
+    path('student/progress/', student_my_progress, name='student_progress'),
+    path(
+        'student/progress/snapshots/<int:snapshot_id>/',
+        student_progress_snapshot_detail,
+        name='student_progress_snapshot_detail',
+    ),
+    path(
+        'student/progress/check-ins/<int:intervention_id>/',
+        student_progress_intervention_detail,
+        name='student_progress_intervention_detail',
+    ),
     path('student/support/', views.student_portal_section, {'section': 'support'}, name='student_support'),
     path(
         'student/actions/<slug:action_key>/complete/',
@@ -90,6 +206,12 @@ urlpatterns = [
     path('admin-dashboard/', views.admin_dashboard, name='admin_dashboard'),
     path('model-versions/', views.model_versions, name='model_versions'),
     path('data-imports/', views.data_imports, name='data_imports'),
+    path('admin-enrolments/', views.admin_enrolments, name='admin_enrolments'),
+    path(
+        'admin-enrolments/<int:enrolment_id>/edit/',
+        views.admin_enrolments,
+        name='admin_enrolment_edit',
+    ),
     path(
         'data-imports/quarantine/<int:record_id>/reprocess/',
         views.reprocess_quarantined,
@@ -110,12 +232,18 @@ urlpatterns = [
     path('notification-preferences/', views.notification_preferences, name='notification_preferences'),
     path('notifications/', views.notification_inbox, name='notification_inbox'),
     path('notifications/dropdown/', views.notification_dropdown, name='notification_dropdown'),
+    path('notifications/updates/', views.notification_updates, name='notification_updates'),
     path('my-data/', views.privacy_requests, name='privacy_requests'),
     path('privacy/notice/', views.privacy_notice, name='privacy_notice'),
     path(
         'privacy-requests/<int:request_id>/review/',
         views.review_privacy_request,
         name='review_privacy_request',
+    ),
+    path(
+        'privacy-requests/<int:request_id>/withdraw/',
+        views.withdraw_privacy_request,
+        name='withdraw_privacy_request',
     ),
     path(
         'notifications/<int:notification_id>/read/',

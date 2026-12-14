@@ -1,0 +1,280 @@
+.student-risk-analysis-page {
+    --risk-surface: var(--color-surface);
+    --risk-raised: var(--color-surface-raised);
+    --risk-text: var(--color-text);
+    --risk-muted: var(--color-text-muted);
+    --risk-border: var(--color-border);
+    --tracker-surface: var(--color-surface);
+    --tracker-raised: var(--color-surface-raised);
+    --tracker-text: var(--color-text);
+    --tracker-muted: var(--color-text-muted);
+    --tracker-border: var(--color-border);
+    gap: 14px;
+    padding-bottom: 90px;
+    color: var(--risk-text);
+}
+
+html[data-role="student"][data-theme="dark"] .student-risk-analysis-page {
+    --risk-surface: #1e293b;
+    --risk-raised: #273449;
+    --risk-text: #f8fafc;
+    --risk-muted: #cbd5e1;
+    --risk-border: #475569;
+    --tracker-surface: #1e293b;
+    --tracker-raised: #273449;
+    --tracker-text: #f8fafc;
+    --tracker-muted: #cbd5e1;
+    --tracker-border: #475569;
+    --color-low: #4ade80;
+    --color-low-soft: #14532d;
+    --color-elevated: #fb923c;
+    --color-elevated-soft: #7c2d12;
+    --color-high: #f87171;
+    --color-high-soft: #7f1d1d;
+    --color-info: #60a5fa;
+    --color-info-soft: #1e3a8a;
+    --color-primary: #fb923c;
+    --color-focus: #fdba74;
+}
+
+.student-risk-analysis-page .student-detail-panel {
+    min-width: 0;
+    border-color: var(--risk-border);
+    background: var(--risk-surface);
+    color: var(--risk-text);
+}
+
+.student-risk-analysis-page .student-detail-panel > p,
+.student-risk-analysis-page .student-record-count { color: var(--risk-muted); }
+.student-risk-analysis-page .eyebrow { color: var(--color-primary); }
+
+.student-risk-analysis-page .student-panel-heading h2 {
+    color: var(--risk-text);
+}
+
+.risk-hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(260px, .85fr);
+    gap: 14px;
+}
+
+.risk-hero-card,
+.risk-score-explanation { min-width: 0; }
+.risk-band-pill {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    padding: 5px 10px;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 750;
+}
+.risk-band-pill--low { background: var(--color-low-soft); color: var(--color-low); }
+.risk-band-pill--moderate { background: var(--color-elevated-soft); color: var(--color-elevated); }
+.risk-band-pill--high { background: var(--color-high-soft); color: var(--color-high); }
+.risk-hero-updated,
+.risk-score-explanation p,
+.risk-section-intro,
+.risk-chart-summary { color: var(--risk-muted); font-size: 12px; line-height: 1.6; }
+.risk-hero-copy { min-width: 0; }
+.risk-hero-copy .student-text-link { min-height: 36px; }
+.risk-score-explanation h2 { margin: 0 0 10px; font-size: 17px; }
+.student-risk-analysis-page .tracker-gauge__score { fill: var(--risk-text); }
+.student-risk-analysis-page .tracker-gauge-panel .student-panel-heading h2 { color: var(--risk-text); }
+.student-risk-analysis-page .student-text-link { color: var(--color-primary); }
+.student-risk-analysis-page button.student-text-link {
+    display: inline-flex;
+    min-height: 36px;
+    align-items: center;
+    padding: 0 3px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--color-primary);
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: underline;
+}
+.student-risk-analysis-page button.student-text-link:hover {
+    transform: none;
+    background: transparent;
+    box-shadow: none;
+    color: var(--color-primary);
+}
+.student-risk-analysis-page .student-primary-button { color: #fff; }
+.student-risk-analysis-page .student-secondary-button { border-color: var(--risk-border); background: var(--risk-raised); color: var(--risk-text); }
+.risk-score-explanation .risk-contribution-sum { color: var(--risk-text); font-size: 18px; font-weight: 800; }
+.risk-indicator-note { display: block; margin-top: 10px; color: var(--risk-muted); font-size: 11px; line-height: 1.5; }
+.risk-quality-banner {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 15px;
+    border: 1px solid var(--risk-border);
+    border-left: 4px solid var(--color-elevated);
+    border-radius: 8px;
+    background: var(--risk-raised);
+    color: var(--risk-text);
+}
+.risk-quality-banner[hidden] { display: none; }
+.risk-quality-banner > div { display: grid; min-width: 0; gap: 5px; }
+.risk-quality-banner p,
+.risk-quality-banner ul { margin: 0; font-size: 13px; line-height: 1.5; }
+.risk-quality-banner ul { padding-left: 20px; }
+.risk-quality-banner button { flex: 0 0 auto; }
+
+.risk-stack-bar {
+    display: flex;
+    width: 100%;
+    height: 22px;
+    overflow: hidden;
+    border: 1px solid var(--risk-border);
+    border-radius: 8px;
+    background: var(--risk-raised);
+}
+.risk-stack-segment { min-width: 0; border-right: 1px solid var(--risk-surface); }
+.risk-factor--attendance { --factor-colour: var(--color-info); }
+.risk-factor--assessment { --factor-colour: var(--color-elevated); }
+.risk-factor--assignment { --factor-colour: var(--color-low); }
+.risk-factor--lms-activity { --factor-colour: var(--color-high); }
+.risk-factor--other { --factor-colour: var(--color-primary); }
+.risk-stack-segment.risk-factor--attendance,
+.risk-factor-swatch.risk-factor--attendance { background: repeating-linear-gradient(135deg, var(--factor-colour) 0 5px, color-mix(in srgb, var(--factor-colour) 58%, white) 5px 8px); }
+.risk-stack-segment.risk-factor--assessment,
+.risk-factor-swatch.risk-factor--assessment { background: repeating-linear-gradient(45deg, var(--factor-colour) 0 4px, color-mix(in srgb, var(--factor-colour) 54%, white) 4px 7px); }
+.risk-stack-segment.risk-factor--assignment,
+.risk-factor-swatch.risk-factor--assignment { background: repeating-linear-gradient(90deg, var(--factor-colour) 0 5px, color-mix(in srgb, var(--factor-colour) 55%, white) 5px 8px); }
+.risk-stack-segment.risk-factor--lms-activity,
+.risk-factor-swatch.risk-factor--lms-activity { background: repeating-linear-gradient(0deg, var(--factor-colour) 0 4px, color-mix(in srgb, var(--factor-colour) 55%, white) 4px 7px); }
+.risk-stack-segment.risk-factor--other,
+.risk-factor-swatch.risk-factor--other { background: repeating-linear-gradient(135deg, var(--factor-colour) 0 4px, color-mix(in srgb, var(--factor-colour) 55%, white) 4px 7px); }
+.risk-factor-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    margin: 10px 0 16px;
+    padding: 0;
+    color: var(--risk-muted);
+    font-size: 11px;
+    list-style: none;
+}
+.risk-factor-legend li { display: inline-flex; align-items: center; gap: 7px; }
+.risk-factor-swatch { display: inline-block; width: 15px; height: 15px; border: 1px solid var(--risk-border); border-radius: 3px; }
+.risk-factor-list { display: grid; gap: 9px; }
+.risk-factor-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--risk-border);
+    border-radius: 9px;
+    background: var(--risk-surface);
+}
+.risk-factor-details { min-width: 0; }
+.risk-factor-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 7px 12px;
+    color: var(--risk-text);
+    cursor: pointer;
+    list-style: none;
+}
+.risk-factor-summary::-webkit-details-marker { display: none; }
+.risk-factor-summary::before {
+    content: "+";
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    color: var(--factor-colour);
+    font-weight: 800;
+}
+.risk-factor-details[open] .risk-factor-summary::before { content: "−"; }
+.risk-factor-title { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 7px; grid-column: 1; grid-row: 1; }
+.risk-factor-points { grid-column: 1; color: var(--factor-colour); font-size: 13px; }
+.risk-largest-tag { padding: 3px 7px; border-radius: 999px; background: var(--color-info-soft); color: var(--color-info); font-size: 9px; font-weight: 750; }
+.risk-factor-progress { display: block; grid-column: 1 / -1; height: 8px; overflow: hidden; border: 1px solid var(--risk-border); border-radius: 999px; background: var(--risk-raised); }
+.risk-factor-progress > span { display: block; height: 100%; background: var(--factor-colour); }
+.risk-factor-observed,
+.risk-factor-sentence { grid-column: 1 / -1; color: var(--risk-muted); font-size: 11px; line-height: 1.5; }
+.risk-factor-sentence { color: var(--risk-text); }
+.risk-factor-expanded { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 0; padding-top: 9px; border-top: 1px solid var(--risk-border); color: var(--risk-muted); font-size: 10px; }
+.risk-factor-link { white-space: nowrap; }
+
+.risk-chart-scroll { width: 100%; overflow-x: auto; }
+.risk-baseline-chart { display: block; width: 100%; min-width: 760px; height: auto; }
+.risk-chart-axis-label { fill: var(--risk-muted); font-size: 10px; }
+.risk-baseline-axis { stroke: var(--risk-border); stroke-width: 1.5; }
+.risk-baseline-factor-label { fill: var(--risk-text); font-size: 12px; font-weight: 700; }
+.risk-baseline-bar { stroke: var(--risk-surface); stroke-width: 1; }
+.risk-baseline-bar--increase { fill: var(--color-high); }
+.risk-baseline-bar--decrease { fill: var(--color-low); }
+.risk-baseline-zero { fill: var(--color-info); stroke: var(--risk-surface); stroke-width: 2; }
+.risk-baseline-direction { font-size: 11px; font-weight: 700; }
+.risk-baseline-direction--increase { fill: var(--color-high); }
+.risk-baseline-direction--decrease { fill: var(--color-low); }
+.risk-baseline-direction--unchanged,
+.risk-baseline-direction--unknown { fill: var(--risk-muted); }
+.risk-chart-summary { margin: 8px 0 0; }
+.risk-history-chart { display: block; width: 100%; min-width: 680px; height: auto; }
+.risk-history-zone--low { fill: color-mix(in srgb, var(--color-low) 9%, var(--risk-surface)); }
+.risk-history-zone--moderate { fill: color-mix(in srgb, var(--color-elevated) 10%, var(--risk-surface)); }
+.risk-history-zone--high { fill: color-mix(in srgb, var(--color-high) 9%, var(--risk-surface)); }
+.risk-history-grid { stroke: var(--risk-border); stroke-width: 1; }
+.risk-history-line { fill: none; stroke: var(--color-primary); stroke-width: 2; }
+.risk-history-point { cursor: help; outline: none; }
+.risk-history-point:focus-visible .risk-history-point__dot { stroke: var(--color-focus); stroke-width: 3; }
+.risk-history-point__dot { stroke: var(--risk-surface); stroke-width: 1.5; }
+.risk-history-point__dot--low { fill: var(--color-low); }
+.risk-history-point__dot--moderate { fill: var(--color-elevated); }
+.risk-history-point__dot--high { fill: var(--color-high); }
+.risk-history-zone-label { font-size: 10px; font-weight: 750; }
+.risk-history-zone-label--low { fill: var(--color-low); }
+.risk-history-zone-label--moderate { fill: var(--color-elevated); }
+.risk-history-zone-label--high { fill: var(--color-high); }
+
+.risk-suggestions { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 16px; }
+.risk-review-request { display: grid; grid-template-columns: minmax(180px, .8fr) minmax(0, 1.2fr); gap: 16px; padding-top: 14px; border-top: 1px solid var(--risk-border); }
+.risk-review-request > div p { margin: 0 0 6px; color: var(--risk-text); font-size: 13px; font-weight: 750; }
+.risk-review-request small { color: var(--risk-muted); font-size: 11px; line-height: 1.5; }
+.risk-review-form { display: grid; gap: 7px; }
+.risk-review-form label { color: var(--risk-text); font-size: 11px; font-weight: 700; }
+.risk-review-form select,
+.risk-review-form textarea { width: 100%; padding: 9px 10px; border: 1px solid var(--risk-border); border-radius: 7px; background: var(--risk-surface); color: var(--risk-text); font: inherit; font-size: 12px; }
+.risk-review-form textarea { resize: vertical; }
+.risk-empty-panel { display: grid; gap: 8px; }
+.risk-empty-panel h2 { margin: 0; }
+
+.student-risk-analysis-page :is(a, button, summary, select, textarea, .risk-history-point):focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 3px;
+}
+
+@media (max-width: 820px) {
+    .risk-hero-grid,
+    .risk-review-request { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 480px) {
+    .risk-quality-banner { align-items: flex-start; flex-direction: column; }
+    .risk-factor-row { grid-template-columns: minmax(0, 1fr); }
+    .risk-factor-link { justify-self: start; }
+    .risk-factor-summary { gap: 7px; }
+    .risk-factor-legend { gap: 8px 11px; }
+    .risk-baseline-chart { min-width: 760px; }
+    .risk-history-chart { min-width: 680px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .student-risk-analysis-page *,
+    .student-risk-analysis-page *::before,
+    .student-risk-analysis-page *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+    }
+}

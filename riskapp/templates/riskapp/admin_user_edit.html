@@ -11,7 +11,13 @@
     </div>
 </section>
 <div class="card">
-    <form method="post">
+    {% if current_student %}
+    <aside class="alert-box" role="status">
+        <strong>Already linked student</strong>
+        <p>This account is linked to {{ current_student.name }} ({{ current_student.student_id }}). It cannot be linked to another student profile through this account.</p>
+    </aside>
+    {% endif %}
+    <form method="post" class="admin-user-form" data-admin-user-form>
         {% include 'riskapp/_institution_user_form.html' %}
     </form>
     <p><a href="{% url 'admin_users' %}">Back to accounts</a></p>

@@ -18,7 +18,16 @@ denial, not an implicit role. A matching Group without a valid institution
 profile does not grant access. Student detail and API targets must be resolved
 through the caller's scoped queryset, so guessing another student's ID does
 not bypass authorization. SysAdmin denial also applies to raw-mark detail
-routes after MFA has been satisfied.
+routes after MFA has been satisfied. The Django admin blocks student-linked
+academic records, risk snapshots, alerts, and quarantined row payloads for all
+staff accounts; use the role-scoped application workflows for permitted access.
+
+The read-only chatbot follows the same scope before retrieving evidence:
+students get their own records; mentors get assigned-mentee records;
+instructors get taught-section context; HoDs and Deans receive aggregate-only
+context; and SysAdmins receive operational import/model counts, not academic
+source data. Conversation history is owner-only and is not registered in
+Django admin.
 
 ## Governance rules
 
