@@ -1,30 +1,34 @@
+# Free demo deployment only. Render's free PostgreSQL expires after 30 days.
 databases:
-  - name: academic-risk-radar-db
-    databaseName: academic_risk_radar
-    user: academic_risk_radar
-    plan: basic-256mb
-    region: singapore
+  - name: academic-risk-radar-demo-db
+    databaseName: academic_risk_radar_demo_db
+    user: academic_risk_radar_demo_db_user
+    plan: free
+    region: oregon
 
 services:
   - type: web
-    name: academic-risk-radar
+    name: academic-risk-radar-demo
     runtime: python
-    plan: starter
-    region: singapore
-    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
-    preDeployCommand: python manage.py migrate --noinput
-    startCommand: gunicorn academic_risk_radar.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --access-logfile - --error-logfile -
+    plan: free
+    region: oregon
+    buildCommand: pip install -r requirements.txt
+    startCommand: python manage.py migrate --noinput && python manage.py collectstatic --noinput && gunicorn academic_risk_radar.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --access-logfile - --error-logfile -
     healthCheckPath: /readyz/
     envVars:
       - key: DJANGO_DEBUG
         value: "false"
+      - key: CELERY_TASK_ALWAYS_EAGER
+        value: "true"
       - key: DJANGO_SECRET_KEY
         generateValue: true
       - key: MFA_ENCRYPTION_KEY
         sync: false
-      - key: DJANGO_ALLOWED_HOSTS
-        value: academic-risk-radar.onrender.com
       - key: DATABASE_URL
         fromDatabase:
-          name: academic-risk-radar-db
+          name: academic-risk-radar-demo-db
           property: connectionString
+      - key: DJANGO_EMAIL_BACKEND
+        value: django.core.mail.backends.console.EmailBackend
+      - key: AI_ASSISTANT_ENABLED
+        value: "true"
